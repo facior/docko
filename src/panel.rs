@@ -90,7 +90,7 @@ fn styled(c: &Config, s: &Style) -> Config {
     let zegar = !s.mac && (c.zegar || c.gorny_pasek);
     Config { wielkosc_ikon, odstep, margines, zaokraglenie, powiekszenie, od_dolu: s.bottom, krycie: s.alpha, gorny_pasek: s.mac, widzety_u_gory: s.mac, fala: s.mac, zegar, ..c.clone() }
 }
-const PLACES: [(&str, &str); 3] = [("Lewo", "lewo"), ("Środek", "srodek"), ("Prawo", "prawo")];
+const PLACES: [(&str, &str); 3] = [("Lewo", "left"), ("Środek", "center"), ("Prawo", "right")];
 const FLAGS: [(&str, &str, fn(&mut Config) -> &mut bool); 10] = [
     ("Chowaj pasek Windows", "Wraca po zamknięciu docka", |c| &mut c.chowaj_pasek),
     ("Zwijaj dock przy oknie na cały pulpit", "Wraca po najechaniu myszą na dół ekranu", |c| &mut c.chowaj_dock),
@@ -169,7 +169,7 @@ const EXTRAS: [(&str, &str, Switch); 13] = [
     ("Najbliższe wydarzenie", "Z podpiętych kalendarzy", Some(|e| &mut e.wydarzenie)),
     ("Pogoda", "Wpisane miasto trafia do Open-Meteo.com", Some(|e| &mut e.pogoda)),
 ];
-const EDGES: [(&str, &str); 3] = [("Dół", "dol"), ("Lewa", "lewa"), ("Prawa", "prawa")];
+const EDGES: [(&str, &str); 3] = [("Dół", "bottom"), ("Lewa", "left"), ("Prawa", "right")];
 /// Rodzaj kalendarza: co wpisać i gdzie to znaleźć
 struct Source {
     kind: Kind,
@@ -480,7 +480,7 @@ impl Panel {
                         add(Act::CalRemove(i), X2 + COL - 44.0, y + 6.0, 32.0, 32.0);
                     }
                 }
-                let shown = self.cfg.pulpit.iter().any(|d| d.widzet == "@kalendarz");
+                let shown = self.cfg.pulpit.iter().any(|d| d.widzet == "@calendar");
                 add(if shown { Act::CalSync } else { Act::CalShow }, X2, TOP + VIEW + 14.0, COL, 38.0);
             }
             T_PROFILES => {
@@ -846,7 +846,7 @@ impl Panel {
                 }
                 title("Ikona", X2, TOP + 102.0);
                 panel(X2, TOP + 126.0, 102.0, None);
-                for (i, t) in ["Odnośnik jest opcjonalny: https:// albo ms-settings:", "Datę wpisz jako {dni_do:12-24} (co roku) albo {dni_do:2027-06-30}"].iter().enumerate() {
+                for (i, t) in ["Odnośnik jest opcjonalny: https:// albo ms-settings:", "Datę wpisz jako {days_until:12-24} (co roku) albo {days_until:2027-06-30}"].iter().enumerate() {
                     label(t, X2 + 2.0, TOP + 240.0 + i as f32 * 20.0, COL, 20.0, 12.0, false, DIM);
                 }
             }
@@ -1877,7 +1877,7 @@ fn run(hwnd: HWND, act: Act) {
                 }
                 Act::CalShow => {
                     let (x, y) = desktop::place(&p.cfg, p.scale);
-                    p.cfg.pulpit.push(Desk { widzet: "@kalendarz".into(), x, y, skala: 1.0 });
+                    p.cfg.pulpit.push(Desk { widzet: "@calendar".into(), x, y, skala: 1.0 });
                     p.commit(true);
                 }
                 Act::Smaller(i) | Act::Bigger(i) => {

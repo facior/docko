@@ -14,14 +14,20 @@ use windows::Win32::System::{Power::*, SystemInformation::*, Threading::GetSyste
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Widget {
+    #[serde(rename = "name", alias = "nazwa")]
     pub nazwa: String,
     /// numer znaku z czcionki Segoe Fluent Icons, np. E950
+    #[serde(rename = "icon", alias = "ikona")]
     pub ikona: String,
+    #[serde(rename = "text", alias = "tekst")]
     pub tekst: String,
+    #[serde(rename = "caption", alias = "opis")]
     pub opis: String,
-    /// pasek postępu: cpu, ram, dysk, bateria albo nic
+    /// pasek postępu: cpu, ram, disk, battery albo nic
+    #[serde(rename = "bar", alias = "pasek", deserialize_with = "crate::names::choice")]
     pub pasek: String,
     /// adres https:// albo ms-settings:
+    #[serde(rename = "link", alias = "klik")]
     pub klik: String,
 }
 
@@ -29,10 +35,10 @@ pub const DAYS: [&str; 7] = ["niedziela", "poniedziałek", "wtorek", "środa", "
 
 /// Dane do wstawienia w tekst: (zapis, co znaczy)
 pub const VARS: [(&str, &str); 10] = [
-    ("{cpu}", "Procesor %"), ("{ram}", "Pamięć %"), ("{ram_gb}", "Pamięć GB"), ("{dysk_wolne}", "Wolne GB"), ("{bateria}", "Bateria %"),
-    ("{godzina}", "Godzina"), ("{dzien}", "Dzień"), ("{tydzien}", "Tydzień"), ("{dziala}", "Od startu"), ("{dni_do:01-01}", "Dni do daty"),
+    ("{cpu}", "Procesor %"), ("{ram}", "Pamięć %"), ("{ram_gb}", "Pamięć GB"), ("{disk_free}", "Wolne GB"), ("{battery}", "Bateria %"),
+    ("{time}", "Godzina"), ("{day}", "Dzień"), ("{week}", "Tydzień"), ("{uptime}", "Od startu"), ("{days_until:01-01}", "Dni do daty"),
 ];
-pub const BARS: [(&str, &str); 5] = [("Brak", ""), ("CPU", "cpu"), ("RAM", "ram"), ("Dysk", "dysk"), ("Bateria", "bateria")];
+pub const BARS: [(&str, &str); 5] = [("Brak", ""), ("CPU", "cpu"), ("RAM", "ram"), ("Dysk", "disk"), ("Bateria", "battery")];
 pub const ICONS: [&str; 16] = ["E9D9", "E950", "EDA2", "E83F", "E787", "E823", "E70B", "E734", "EB51", "E945", "E7FC", "E774", "E8D6", "E753", "E716", ""];
 
 impl Widget {
@@ -42,9 +48,10 @@ impl Widget {
 
     /// Przycina i sprawdza; używane też dla widżetów od innych osób.
     pub fn checked(mut self) -> Result<Self, String> {
-        for (s, n) in [(&mut self.nazwa, 40), (&mut self.ikona, 8), (&mut self.tekst, 80), (&mut self.opis, 80), (&mut self.pasek, 10), (&mut self.klik, 300)] {
+        for (s, n) in [(&mut self.nazwa, 40), (&mut self.ikona, 8), (&mut self.tekst, 120), (&mut self.opis, 120), (&mut self.pasek, 10), (&mut self.klik, 300)] {
             *s = s.chars().filter(|c| !c.is_control()).take(n).collect::<String>().trim().to_string();
         }
+        (self.tekst, self.opis) = (crate::names::data(&self.tekst), crate::names::data(&self.opis));
         if self.nazwa.is_empty() {
             return Err("Wpisz nazwę widżetu".into());
         }
@@ -147,11 +154,11 @@ fn examples() -> [(&'static str, Widget); 7] {
     [
         ("procesor", Widget::new("Procesor", "E9D9", "{cpu}%", "Procesor", "cpu", "")),
         ("pamiec", Widget::new("Pamięć", "E950", "{ram}%", "{ram_gb} GB", "ram", "")),
-        ("dysk", Widget::new("Dysk C", "EDA2", "{dysk_wolne} GB", "wolne na C", "dysk", "ms-settings:storagesense")),
-        ("bateria", Widget::new("Bateria", "E83F", "{bateria}%", "Bateria", "bateria", "ms-settings:batterysaver")),
-        ("tydzien", Widget::new("Tydzień", "E787", "{dzien}", "tydzień {tydzien}", "", "")),
-        ("nowy-rok", Widget::new("Do Nowego Roku", "E734", "{dni_do:01-01} dni", "do Nowego Roku", "", "")),
-        ("od-wlaczenia", Widget::new("Czas pracy", "E823", "{dziala}", "od włączenia", "", "")),
+        ("dysk", Widget::new("Dysk C", "EDA2", "{disk_free} GB", "wolne na C", "disk", "ms-settings:storagesense")),
+        ("bateria", Widget::new("Bateria", "E83F", "{battery}%", "Bateria", "battery", "ms-settings:batterysaver")),
+        ("tydzien", Widget::new("Tydzień", "E787", "{day}", "tydzień {week}", "", "")),
+        ("nowy-rok", Widget::new("Do Nowego Roku", "E734", "{days_until:01-01} dni", "do Nowego Roku", "", "")),
+        ("od-wlaczenia", Widget::new("Czas pracy", "E823", "{uptime}", "od włączenia", "", "")),
     ]
 }
 
@@ -261,8 +268,8 @@ impl System {
         let v = match name {
             "cpu" => self.cpu,
             "ram" => self.ram,
-            "dysk" => self.disk,
-            "bateria" => self.battery.unwrap_or(0),
+            "disk" => self.disk,
+            "battery" => self.battery.unwrap_or(0),
             _ => return None,
         };
         Some(v as f32 / 100.0)
@@ -274,46 +281,46 @@ impl System {
             "cpu" => self.cpu.to_string(),
             "ram" => self.ram.to_string(),
             "ram_gb" => format!("{:.1}", self.ram_gb).replace('.', if polish() { "," } else { "." }),
-            "dysk" => self.disk.to_string(),
-            "dysk_wolne" => self.disk_free.to_string(),
-            "bateria" => self.battery.map_or("–".into(), |b| b.to_string()),
-            "godzina" => format!("{h:02}:{min:02}"),
-            "data" => format!("{d}.{m:02}"),
-            "dzien" => tr(DAYS[wd]).into(),
-            "tydzien" => week(y, m, d).to_string(),
-            "dziala" => {
+            "disk" => self.disk.to_string(),
+            "disk_free" => self.disk_free.to_string(),
+            "battery" => self.battery.map_or("–".into(), |b| b.to_string()),
+            "time" => format!("{h:02}:{min:02}"),
+            "date" => format!("{d}.{m:02}"),
+            "day" => tr(DAYS[wd]).into(),
+            "week" => week(y, m, d).to_string(),
+            "uptime" => {
                 let s = self.last / 60_000;
                 if s >= 1440 { format!("{} d {} h", s / 1440, s / 60 % 24) } else { format!("{} h {:02} min", s / 60, s % 60) }
             }
-            "utwor" => self.live.track.as_ref().map_or(tr("Nic nie gra").into(), |t| t.title.clone()),
-            "wykonawca" => self.live.track.as_ref().map(|t| t.artist.clone()).unwrap_or_default(),
-            "glosnosc" => match self.live.volume {
+            "track" => self.live.track.as_ref().map_or(tr("Nic nie gra").into(), |t| t.title.clone()),
+            "artist" => self.live.track.as_ref().map(|t| t.artist.clone()).unwrap_or_default(),
+            "volume" => match self.live.volume {
                 Some((_, true)) => tr("cisza").into(),
                 Some((v, _)) => format!("{v}%"),
                 None => tr("brak").into(),
             },
-            "pogoda" => self.live.weather.0.clone(),
-            "pogoda_opis" => self.live.weather.1.clone(),
-            "wydarzenie" => self.live.event.as_ref().map_or(tr("Brak wydarzeń").into(), |e| tr(&e.0).into()),
-            "kiedy" => self.live.event.as_ref().map(|e| e.1.clone()).unwrap_or_default(),
-            _ => until(name.strip_prefix("dni_do:")?, (y, m, d))?.to_string(),
+            "weather" => self.live.weather.0.clone(),
+            "weather_text" => self.live.weather.1.clone(),
+            "event" => self.live.event.as_ref().map_or(tr("Brak wydarzeń").into(), |e| tr(&e.0).into()),
+            "when" => self.live.event.as_ref().map(|e| e.1.clone()).unwrap_or_default(),
+            _ => until(name.strip_prefix("days_until:")?, (y, m, d))?.to_string(),
         })
     }
 
     /// Wstawia dane w miejsce {nazw}; nieznane zostają, żeby było widać literówkę
     pub fn expand(&self, text: &str) -> String {
         // komputer bez baterii: „brak” zamiast „–%”
-        let text = if self.battery.is_none() { text.replace("{bateria}%", tr("brak")) } else { text.into() };
+        let text = if self.battery.is_none() { text.replace("{battery}%", tr("brak")) } else { text.into() };
         replace(&text, |n| self.value(n))
     }
 
     /// Najszerszy wariant tekstu: liczby nie mają rozpychać docka przy każdej zmianie
     fn widest(&self, text: &str) -> String {
-        replace(text, |n| if ["cpu", "ram", "bateria"].contains(&n) { Some("100".into()) } else if n == "glosnosc" { Some("100%".into()) } else { self.value(n) })
+        replace(text, |n| if ["cpu", "ram", "battery"].contains(&n) { Some("100".into()) } else if n == "volume" { Some("100%".into()) } else { self.value(n) })
     }
 }
 
-fn replace(text: &str, value: impl Fn(&str) -> Option<String>) -> String {
+pub fn replace(text: &str, value: impl Fn(&str) -> Option<String>) -> String {
     let (mut out, mut rest) = (String::new(), text);
     while let Some(a) = rest.find('{') {
         out += &rest[..a];
@@ -348,10 +355,10 @@ impl Shown {
 
     pub fn live(k: Live) -> Self {
         let w = match k {
-            Live::Music => Widget::new("Muzyka", "E768", "{utwor}", "{wykonawca}", "", ""),
-            Live::Volume => Widget::new("Głośność", "E767", "{glosnosc}", "Głośność", "", ""),
-            Live::Weather => Widget::new("Pogoda", "E753", "{pogoda}", "{pogoda_opis}", "", ""),
-            Live::Event => Widget::new("Najbliższe wydarzenie", "E787", "{wydarzenie}", "{kiedy}", "", ""),
+            Live::Music => Widget::new("Muzyka", "E768", "{track}", "{artist}", "", ""),
+            Live::Volume => Widget::new("Głośność", "E767", "{volume}", "Głośność", "", ""),
+            Live::Weather => Widget::new("Pogoda", "E753", "{weather}", "{weather_text}", "", ""),
+            Live::Event => Widget::new("Najbliższe wydarzenie", "E787", "{event}", "{when}", "", ""),
         };
         Self { live: Some(k), ..Self::new(w) }
     }

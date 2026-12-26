@@ -8,9 +8,12 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Theme {
+    #[serde(rename = "name", alias = "nazwa")]
     pub nazwa: String,
+    #[serde(rename = "look", alias = "wyglad")]
     pub wyglad: Config,
     #[serde(default)]
+    #[serde(rename = "widget", alias = "widzet")]
     pub widzet: Vec<Widget>,
 }
 
@@ -18,6 +21,7 @@ pub struct Theme {
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct File {
+    #[serde(rename = "theme", alias = "szablon")]
     szablon: Vec<Theme>,
 }
 
@@ -118,7 +122,7 @@ mod tests {
         let c = Config { powiekszenie: 1.4, tlo: "#123456".into(), przypiete: vec!["C:\\Users\\ktos\\a.lnk".into()], widzety: vec!["x".into(), "brak".into()], ..Default::default() };
         let t = capture("Mój", &c, &[("x".into(), w.clone())]);
         let text = write(&[t.clone(), Theme { nazwa: "Drugi".into(), ..t.clone() }]).unwrap();
-        assert!(!text.contains("Users") && text.contains("powiekszenie = 1.4\n"), "{text}");
+        assert!(!text.contains("Users") && text.contains("magnification = 1.4\n"), "{text}");
         let back = read(&text).unwrap();
         assert_eq!((back.len(), &back[0]), (2, &t));
         assert_eq!(back[0].widzet, [w]);

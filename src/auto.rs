@@ -23,8 +23,8 @@ pub fn themed(c: Config, light: bool) -> Config {
     Config { tlo, obwodka, tekst, ..c }
 }
 
-/// Wygląd dodatkowego monitora: "" = taki sam, "@zegar" = zegar i muzyka, inaczej nazwa profilu
-pub const CLOCK: &str = "@zegar";
+/// Wygląd dodatkowego monitora: "" = taki sam, "@clock" = zegar i muzyka, inaczej nazwa profilu
+pub const CLOCK: &str = "@clock";
 pub fn second(c: Config) -> Config {
     match c.dodatki.drugi_uklad.clone() {
         n if n.is_empty() || n == c.profil => c,

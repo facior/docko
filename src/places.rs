@@ -14,13 +14,16 @@ pub struct Place {
     /// 0 = główny
     pub monitor: usize,
     /// części obszaru roboczego: lewo, góra, prawo, dół
+    #[serde(rename = "area", alias = "miejsce")]
     pub miejsce: [f64; 4],
+    #[serde(rename = "maximized", alias = "cale")]
     pub cale: bool,
 }
 
 #[derive(Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct File {
+    #[serde(rename = "window", alias = "okno")]
     okno: Vec<Place>,
 }
 
@@ -169,6 +172,15 @@ impl Job {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn polish_layout_still_loads() {
+        let f: File = toml::from_str("[[okno]]\nprogram = 'a.exe'\nmonitor = 1\nmiejsce = [0.0, 0.0, 0.5, 1.0]\ncale = true").unwrap();
+        assert!(f.okno[0].cale && f.okno[0].miejsce[2] == 0.5);
+        let t = toml::to_string(&f).unwrap();
+        assert!(t.contains("[[window]]") && t.contains("area = ") && t.contains("maximized = true"), "{t}");
+    }
+
     use windows::core::w;
 
     fn win(hwnd: isize, app: &str) -> Win {

@@ -19,7 +19,7 @@ pub const MONTHS: [(&str, &str); 12] = [
 /// Wbudowane widżety pulpitu; znak @ odróżnia je od plików
 pub fn builtin() -> [(String, Widget); 3] {
     let w = |id: &str, nazwa: &str, ikona: &str, opis: &str| (id.to_string(), Widget { nazwa: nazwa.into(), ikona: ikona.into(), opis: opis.into(), ..Default::default() });
-    [w("@kalendarz", "Kalendarz", "E787", "Miesiąc i wydarzenia z podpiętych kalendarzy"), w("@zegar", "Duży zegar", "E823", "Godzina i data"), w("@komputer", "Komputer", "E9D9", "Procesor, pamięć i dysk")]
+    [w("@calendar", "Kalendarz", "E787", "Miesiąc i wydarzenia z podpiętych kalendarzy"), w("@clock", "Duży zegar", "E823", "Godzina i data"), w("@computer", "Komputer", "E9D9", "Procesor, pamięć i dysk")]
 }
 
 struct Item {
@@ -164,9 +164,9 @@ impl Item {
         }
         let look = format!("{} {} {} {} {} {} {} {} {test}", cfg.tlo, cfg.krycie, cfg.obwodka, cfg.akcent, cfg.tekst, cfg.zaokraglenie, self.z, d.x);
         let data = match self.id.as_str() {
-            "@kalendarz" => format!("{y}-{m}-{day} {} {:?} {} {}", self.month, self.picked, events::version(), if events::any() { h * 60 + min } else { 0 }),
-            "@zegar" => format!("{day} {h}:{min}"),
-            "@komputer" => format!("{:?} {:?} {:?}", sys.bar("cpu"), sys.bar("ram"), sys.bar("dysk")),
+            "@calendar" => format!("{y}-{m}-{day} {} {:?} {} {}", self.month, self.picked, events::version(), if events::any() { h * 60 + min } else { 0 }),
+            "@clock" => format!("{day} {h}:{min}"),
+            "@computer" => format!("{:?} {:?} {:?}", sys.bar("cpu"), sys.bar("ram"), sys.bar("disk")),
             _ => self.shown.as_ref().map(Shown::key).unwrap_or_default(),
         };
         let key = format!("{look}|{}|{data}", d.y);
@@ -176,9 +176,9 @@ impl Item {
         self.key = key;
         let z = self.z;
         let (w, hh) = match self.id.as_str() {
-            "@kalendarz" => (272.0, if events::any() { 306.0 + LINES as f32 * 24.0 } else { 272.0 }),
-            "@zegar" => (272.0, 128.0),
-            "@komputer" => (272.0, 146.0),
+            "@calendar" => (272.0, if events::any() { 306.0 + LINES as f32 * 24.0 } else { 272.0 }),
+            "@clock" => (272.0, 128.0),
+            "@computer" => (272.0, 146.0),
             _ => {
                 let s = self.shown.as_mut().unwrap();
                 s.measure(&self.canvas, sys, z * 1.3);
@@ -200,7 +200,7 @@ impl Item {
             c.text(t, x * z, y * z, w * z, h * z, size * z, bold, col, true);
         };
         match self.id.as_str() {
-            "@kalendarz" => {
+            "@calendar" => {
                 let (yy, mm) = shift(y, m, self.month);
                 text(&format!("{} {yy}", tr(MONTHS[mm as usize - 1].0)), 44.0, 10.0, w - 88.0, 30.0, 15.0, true, ink);
                 for (g, x) in [("\u{E76B}", 10.0), ("\u{E76C}", w - 42.0)] {
@@ -255,12 +255,12 @@ impl Item {
                     }
                 }
             }
-            "@zegar" => {
+            "@clock" => {
                 text(&format!("{h:02}:{min:02}"), 0.0, 14.0, w, 66.0, 54.0, true, ink);
                 text(&format!("{}, {day} {}", tr(widgets::DAYS[wd]), tr(MONTHS[(m.max(1) - 1) as usize].1)), 0.0, 84.0, w, 26.0, 15.0, false, dim);
             }
-            "@komputer" => {
-                for (i, (name, id)) in [("Procesor", "cpu"), ("Pamięć", "ram"), ("Dysk C", "dysk")].iter().enumerate() {
+            "@computer" => {
+                for (i, (name, id)) in [("Procesor", "cpu"), ("Pamięć", "ram"), ("Dysk C", "disk")].iter().enumerate() {
                     let (v, y) = (sys.bar(id).unwrap_or(0.0), 14.0 + i as f32 * 40.0);
                     c.label(tr(name), 18.0 * z, y * z, 150.0 * z, 22.0 * z, 13.0 * z, true, ink);
                     let t = format!("{}%", (v * 100.0).round());
@@ -333,7 +333,7 @@ pub fn place(cfg: &Config, scale: f32) -> (i32, i32) {
     let n = cfg.pulpit.len() as i32;
     let step = (150.0 * scale) as i32;
     // kalendarz z wydarzeniami jest wyższy
-    let tall = if n > 0 { step * if events::any() && cfg.pulpit.iter().any(|d| d.widzet == "@kalendarz") { 2 } else { 1 } } else { 0 };
+    let tall = if n > 0 { step * if events::any() && cfg.pulpit.iter().any(|d| d.widzet == "@calendar") { 2 } else { 1 } } else { 0 };
     let rows = ((a.bottom - a.top - (320.0 * scale) as i32) / step).max(1);
     (a.right - ((296.0 + (n / rows) as f32 * 290.0) * scale) as i32, a.top + (24.0 * scale) as i32 + n % rows * step + tall)
 }
@@ -415,7 +415,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 let test = crate::with(|d| d.test).unwrap_or(false);
                 let p = visible(POINT { x: r.left, y: r.top + if test { 10_000 } else { 0 } }, (r.right - r.left, r.bottom - r.top));
                 change(&id, |v, i| (v[i].x, v[i].y) = (p.x, p.y));
-            } else if id == "@kalendarz" {
+            } else if id == "@calendar" {
                 let (x, y) = (lp.0 as i16 as f32 / z, (lp.0 >> 16) as i16 as f32 / z);
                 if y < 44.0 {
                     with(hwnd, |i| {

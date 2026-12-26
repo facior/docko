@@ -107,13 +107,33 @@ export function parseToml(src) {
 
 // name: [default, lowest, highest, whole number]
 const NUMBERS = {
-  wielkosc_ikon: [40, 16, 128], odstep: [12, 0, 64], margines: [10, 0, 64], od_dolu: [8, 0, 500, true],
-  zaokraglenie: [18, 0, 100], powiekszenie: [1.25, 1, 2], krycie: [84, 0, 100, true],
+  icon_size: [40, 16, 128], spacing: [12, 0, 64], padding: [10, 0, 64], edge_distance: [8, 0, 500, true],
+  corner_radius: [18, 0, 100], magnification: [1.25, 1, 2], opacity: [84, 0, 100, true],
 };
-const COLORS = { tlo: "#1e2026", obwodka: "#4a4e5a", akcent: "#4ca0ff", tekst: "#ebeef5" };
-const CHOICES = { pozycja: ["srodek", "lewo", "prawo"], krawedz: ["dol", "lewa", "prawa"] };
-const FLAGS = { otwarte_okna: true, ikona_docko: true, ikona_windows: true, gorny_pasek: false, widzety_u_gory: false, fala: false, zegar: true, data: true };
-const PARTS = { nazwa: 40, ikona: 8, tekst: 80, opis: 80, pasek: 10, klik: 300 };
+const COLORS = { background: "#1e2026", border: "#4a4e5a", accent: "#4ca0ff", text: "#ebeef5" };
+const CHOICES = { position: ["center", "left", "right"], edge: ["bottom", "left", "right"] };
+const FLAGS = { open_windows: true, docko_icon: true, windows_icon: true, top_bar: false, widgets_on_top_bar: false, wave: false, clock: true, date: true };
+const PARTS = { name: 40, icon: 8, text: 120, caption: 120, bar: 10, link: 300 };
+
+// Docko up to 0.3.2 wrote Polish names. They are still read, but never written.
+const OLD = {
+  file: { szablon: "theme" },
+  theme: { nazwa: "name", wyglad: "look", widzet: "widget" },
+  look: { wielkosc_ikon: "icon_size", odstep: "spacing", margines: "padding", od_dolu: "edge_distance", zaokraglenie: "corner_radius", powiekszenie: "magnification", pozycja: "position", krawedz: "edge", tlo: "background", krycie: "opacity", obwodka: "border", akcent: "accent", tekst: "text", otwarte_okna: "open_windows", ikona_docko: "docko_icon", ikona_windows: "windows_icon", gorny_pasek: "top_bar", widzety_u_gory: "widgets_on_top_bar", fala: "wave", zegar: "clock", data: "date" },
+  widget: { nazwa: "name", ikona: "icon", tekst: "text", opis: "caption", pasek: "bar", klik: "link" },
+  choice: { srodek: "center", lewo: "left", prawo: "right", dol: "bottom", lewa: "left", prawa: "right", dysk: "disk", bateria: "battery" },
+  data: { dysk: "disk", dysk_wolne: "disk_free", bateria: "battery", godzina: "time", data: "date", dzien: "day", tydzien: "week", dziala: "uptime", utwor: "track", wykonawca: "artist", glosnosc: "volume", pogoda: "weather", pogoda_opis: "weather_text", wydarzenie: "event", kiedy: "when" },
+};
+const swap = (names, word) => (Object.hasOwn(names, word) ? names[word] : word);
+function modern(names, from) {
+  const out = Object.create(null);
+  for (const [k, v] of Object.entries(from)) {
+    const name = swap(names, k);
+    if (name in out) fail(`"${name}" is in this file twice.`);
+    out[name] = v;
+  }
+  return out;
+}
 
 /** Also drops invisible characters that can reorder or hide text. */
 const clean = (v, max) => typeof v === "string" ? Array.from(v.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "")).slice(0, max).join("").trim() : "";
@@ -131,7 +151,7 @@ export function look(from = {}) {
     out[k] = v.toLowerCase();
   }
   for (const [k, all] of Object.entries(CHOICES)) {
-    const v = from[k] ?? all[0];
+    const v = swap(OLD.choice, from[k] ?? all[0]);
     if (!all.includes(v)) fail(`"${k}" has an unknown value.`);
     out[k] = v;
   }
@@ -145,39 +165,44 @@ export function look(from = {}) {
 
 function widget(w) {
   if (typeof w !== "object" || w === null) fail("A widget in this file is damaged.");
+  w = modern(OLD.widget, w);
   const out = {};
   for (const [k, max] of Object.entries(PARTS)) out[k] = clean(w[k], max);
-  if (!out.nazwa || !(out.tekst || out.opis)) fail("A widget in this file has no name or text.");
-  if (!/^[0-9a-f]{0,8}$/i.test(out.ikona)) out.ikona = "";
+  for (const k of ["text", "caption"]) out[k] = out[k].replace(/\{(\w+)([:}])/g, (all, name, end) => (end === ":" ? (name === "dni_do" ? "{days_until:" : all) : `{${swap(OLD.data, name)}}`));
+  out.bar = swap(OLD.choice, out.bar);
+  if (!out.name || !(out.text || out.caption)) fail("A widget in this file has no name or text.");
+  if (!/^[0-9a-f]{0,8}$/i.test(out.icon)) out.icon = "";
   // nobody reviews styles by hand, so a shared widget may only open Windows settings, never a website
-  if (!/^ms-settings:[\w:-]*$/i.test(out.klik)) out.klik = "";
+  if (!/^ms-settings:[\w:-]*$/i.test(out.link)) out.link = "";
   return out;
 }
 
 /** All styles from a file made with Share in Docko. */
 export function readStyles(text) {
   if (typeof text !== "string" || text.length > 65536) fail("This file is too large to be a style.");
-  const list = parseToml(text.replace(/^\uFEFF/, "")).szablon;
+  const list = modern(OLD.file, parseToml(text.replace(/^\uFEFF/, ""))).theme;
   if (!Array.isArray(list) || !list.length || list.length > 200) fail("This file has no Docko style in it.");
   return list.map((t) => {
-    if (typeof t !== "object" || t === null || typeof t.wyglad !== "object" || Array.isArray(t.wyglad)) fail("This file has no Docko style in it.");
-    const name = clean(t.nazwa, 40);
+    if (typeof t !== "object" || t === null) fail("This file has no Docko style in it.");
+    t = modern(OLD.theme, t);
+    if (typeof t.look !== "object" || t.look === null || Array.isArray(t.look)) fail("This file has no Docko style in it.");
+    const name = clean(t.name, 40);
     if (!name) fail("The style needs a name.");
-    const widgets = t.widzet ?? [];
+    const widgets = t.widget ?? [];
     if (!Array.isArray(widgets) || widgets.length > 20) fail("The style has too many widgets.");
-    return { name, look: look(t.wyglad), widgets: widgets.map(widget) };
+    return { name, look: look(modern(OLD.look, t.look)), widgets: widgets.map(widget) };
   });
 }
 
 const quote = (s) => `"${s.replace(/["\\]/g, "\\$&")}"`;
-const REAL = new Set(["wielkosc_ikon", "odstep", "margines", "zaokraglenie", "powiekszenie"]);
+const REAL = new Set(["icon_size", "spacing", "padding", "corner_radius", "magnification"]);
 
 /** A file that Docko imports. Built from checked values, never copied from the original. */
 export function writeStyle(s) {
   const put = ([k, v]) => `${k} = ${typeof v === "string" ? quote(v) : REAL.has(k) && Number.isInteger(v) ? v.toFixed(1) : v}`;
   return [
-    "# Docko theme. In Docko: Settings > Themes > Import from file", "", "[[szablon]]", `nazwa = ${quote(s.name)}`, "", "[szablon.wyglad]",
-    ...Object.entries(s.look).map(put), ...s.widgets.flatMap((w) => ["", "[[szablon.widzet]]", ...Object.entries(w).filter(([, v]) => v).map(put)]), "",
+    "# Docko theme. In Docko: Settings > Themes > Import from file", "", "[[theme]]", `name = ${quote(s.name)}`, "", "[theme.look]",
+    ...Object.entries(s.look).map(put), ...s.widgets.flatMap((w) => ["", "[[theme.widget]]", ...Object.entries(w).filter(([, v]) => v).map(put)]), "",
   ].join("\n");
 }
 

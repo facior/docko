@@ -83,8 +83,8 @@ const EN: &[(&str, &str)] = &[
     // widżety
     ("Kalendarz", "Calendar"), ("Miesiąc i wydarzenia z podpiętych kalendarzy", "Month and events from your calendars"), ("Duży zegar", "Large clock"), ("Godzina i data", "Time and date"),
     ("Komputer", "Computer"), ("Procesor, pamięć i dysk", "CPU, memory and disk"), ("Procesor", "CPU"), ("Pamięć", "Memory"), ("Dysk C", "Disk C"),
-    ("wolne na C", "free on C"), ("Bateria", "Battery"), ("Tydzień", "Week"), ("tydzień {tydzien}", "week {tydzien}"), ("Do Nowego Roku", "New Year countdown"),
-    ("{dni_do:01-01} dni", "{dni_do:01-01} days"), ("do Nowego Roku", "until New Year"), ("Czas pracy", "Uptime"), ("od włączenia", "since startup"), ("brak", "none"), ("cisza", "muted"),
+    ("wolne na C", "free on C"), ("Bateria", "Battery"), ("Tydzień", "Week"), ("tydzień {week}", "week {week}"), ("Do Nowego Roku", "New Year countdown"),
+    ("{days_until:01-01} dni", "{days_until:01-01} days"), ("do Nowego Roku", "until New Year"), ("Czas pracy", "Uptime"), ("od włączenia", "since startup"), ("brak", "none"), ("cisza", "muted"),
     ("Nic nie gra", "Nothing playing"), ("Brak wydarzeń", "No events"), ("Brak", "None"), ("Muzyka", "Music"), ("Głośność", "Volume"), ("Pogoda", "Weather"), ("Najbliższe wydarzenie", "Next event"),
     ("wpisz miasto", "enter a city"), ("pobieram", "loading"), ("nie znam tego miasta", "city not found"), ("brak danych o pogodzie", "no weather data"),
     ("bezchmurnie", "clear"), ("częściowe chmury", "partly cloudy"), ("pochmurno", "cloudy"), ("mgła", "fog"), ("mżawka", "drizzle"), ("deszcz", "rain"), ("śnieg", "snow"), ("burza", "thunderstorm"),
@@ -131,7 +131,7 @@ const EN: &[(&str, &str)] = &[
     ("Brak zapisanego hasła. Podepnij jeszcze raz", "No saved password. Connect again"), ("Nie znaleziono pliku", "File not found"), ("To nie jest plik kalendarza .ics", "This isn't an .ics calendar file"), ("Błąd odczytu kalendarza", "Couldn't read the calendar"),
     // panel: widżety, programy, szablony
     ("Zmień widżet", "Edit widget"), ("Nowy widżet", "New widget"), ("Podpis", "Caption"), ("Odnośnik", "Link"), ("Pasek", "Bar"), ("Wstaw dane, które same się odświeżają", "Insert live data"), ("Tak będzie wyglądał", "Preview"), ("Ikona", "Icon"),
-    ("Odnośnik jest opcjonalny: https:// albo ms-settings:", "The link is optional: https:// or ms-settings:"), ("Datę wpisz jako {dni_do:12-24} (co roku) albo {dni_do:2027-06-30}", "Dates: {dni_do:12-24} (every year) or {dni_do:2027-06-30}"),
+    ("Odnośnik jest opcjonalny: https:// albo ms-settings:", "The link is optional: https:// or ms-settings:"), ("Datę wpisz jako {days_until:12-24} (co roku) albo {days_until:2027-06-30}", "Dates: {days_until:12-24} (every year) or {days_until:2027-06-30}"),
     ("W użyciu", "In use"), ("Dostępne", "Available"), ("Dodaj coś z listy obok albo stwórz własny", "Add one from the list or create your own"), ("Wszystkie widżety są już w użyciu", "All widgets are already in use"), ("brak pliku widżetu", "widget file missing"),
     ("Na pasku", "On the bar"), ("Na pulpicie", "On the desktop"), ("Zapisz obecny wygląd", "Save the current look"), ("Moje szablony", "My themes"), ("Nie masz jeszcze szablonów", "No themes yet"),
     ("Szablon to jeden plik: kolory, rozmiary, elementy i widżety docka.", "A theme is one file: colors, sizes, elements and widgets."), ("Wyślij go komuś albo wczytaj plik od kogoś.", "Send it to someone or import one you received."),

@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct File {
+    #[serde(rename = "name", alias = "nazwa")]
     nazwa: String,
+    #[serde(rename = "layout", alias = "uklad")]
     uklad: Config,
 }
 
@@ -99,6 +101,15 @@ pub fn remove(name: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn polish_profile_still_loads() {
+        let f: File = toml::from_str("nazwa = 'Praca'\n[uklad]\nkrawedz = 'prawa'\nprzypiete = ['C:\\a.lnk']\n[[uklad.pulpit]]\nwidzet = '@zegar'\nx = 1\ny = 2\nskala = 1.0").unwrap();
+        assert_eq!((f.nazwa.as_str(), f.uklad.krawedz.as_str(), f.uklad.pulpit[0].widzet.as_str(), f.uklad.przypiete.len()), ("Praca", "right", "@clock", 1));
+        let t = toml::to_string(&f).unwrap();
+        assert!(t.contains("name = \"Praca\"") && t.contains("[layout]") && t.contains("edge = \"right\""), "{t}");
+    }
+
 
     #[test]
     fn each_profile_keeps_its_own_layout() {

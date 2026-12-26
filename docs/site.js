@@ -13,12 +13,12 @@ function el(tag, cls = "", text = "") {
 }
 
 // the same four looks as in Docko
-const mac = { gorny_pasek: true, widzety_u_gory: true, fala: true, zegar: false };
+const mac = { top_bar: true, widgets_on_top_bar: true, wave: true, clock: false };
 const BUILT = [
   ["Island", "Floats above the edge", {}],
-  ["Docked", "Low, no gap", { wielkosc_ikon: 32, odstep: 10, margines: 6, zaokraglenie: 0, powiekszenie: 1, od_dolu: 0, krycie: 96 }],
-  ["Glass", "Large and see-through", { wielkosc_ikon: 48, odstep: 14, margines: 14, zaokraglenie: 28, powiekszenie: 1.4, od_dolu: 14, krycie: 35 }],
-  ["macOS", "Top bar, dock below", { wielkosc_ikon: 48, odstep: 8, margines: 8, zaokraglenie: 20, powiekszenie: 1.5, od_dolu: 6, krycie: 55, ...mac }],
+  ["Docked", "Low, no gap", { icon_size: 32, spacing: 10, padding: 6, corner_radius: 0, magnification: 1, edge_distance: 0, opacity: 96 }],
+  ["Glass", "Large and see-through", { icon_size: 48, spacing: 14, padding: 14, corner_radius: 28, magnification: 1.4, edge_distance: 14, opacity: 35 }],
+  ["macOS", "Top bar, dock below", { icon_size: 48, spacing: 8, padding: 8, corner_radius: 20, magnification: 1.5, edge_distance: 6, opacity: 55, ...mac }],
 ].map(([name, note, l]) => ({ name, note, look: look(l), widgets: [] }));
 
 // made-up apps: files, web, chat, mail, music, photos, settings
@@ -41,47 +41,47 @@ function icon(d) {
 }
 
 function draw(screen, s, scale, width, height) {
-  const l = s.look, side = l.krawedz !== "dol";
-  const clock = l.zegar ? 62 : 0;
-  const total = TILES.length * (l.wielkosc_ikon + l.odstep) + clock + 2 * l.margines;
+  const l = s.look, side = l.edge !== "bottom";
+  const clock = l.clock ? 62 : 0;
+  const total = TILES.length * (l.icon_size + l.spacing) + clock + 2 * l.padding;
   const k = Math.min(scale, ((side ? height : width) - 20) / total);
   const px = (v) => `${v * k}px`;
   const bar = el("div", "bar"), b = bar.style;
-  const thick = l.wielkosc_ikon + 2 * l.margines;
+  const thick = l.icon_size + 2 * l.padding;
   Object.assign(b, {
-    padding: px(l.margines), gap: px(l.odstep), flexDirection: side ? "column" : "row", borderColor: l.obwodka, color: l.tekst,
-    backgroundColor: l.tlo + Math.round(l.krycie * 2.55).toString(16).padStart(2, "0"), borderRadius: px(Math.min(l.zaokraglenie, thick / 2)),
+    padding: px(l.padding), gap: px(l.spacing), flexDirection: side ? "column" : "row", borderColor: l.border, color: l.text,
+    backgroundColor: l.background + Math.round(l.opacity * 2.55).toString(16).padStart(2, "0"), borderRadius: px(Math.min(l.corner_radius, thick / 2)),
   });
-  const gap = `${Math.min(l.od_dolu * k, height / 4)}px`;
-  if (side) Object.assign(b, { [l.krawedz === "lewa" ? "left" : "right"]: gap, top: "50%", transform: "translateY(-50%)" });
+  const gap = `${Math.min(l.edge_distance * k, height / 4)}px`;
+  if (side) Object.assign(b, { [l.edge === "left" ? "left" : "right"]: gap, top: "50%", transform: "translateY(-50%)" });
   else {
     b.bottom = gap;
-    if (l.pozycja === "srodek") Object.assign(b, { left: "50%", transform: "translateX(-50%)" });
-    else b[l.pozycja === "lewo" ? "left" : "right"] = "10px";
+    if (l.position === "center") Object.assign(b, { left: "50%", transform: "translateX(-50%)" });
+    else b[l.position === "left" ? "left" : "right"] = "10px";
   }
   TILES.forEach(([c, d], i) => {
     const t = el("span", "tile");
     t.append(icon(d));
-    Object.assign(t.style, { width: px(l.wielkosc_ikon), height: px(l.wielkosc_ikon), backgroundColor: c, transformOrigin: side ? (l.krawedz === "lewa" ? "left" : "right") : "bottom" });
-    if (i === 1 && l.otwarte_okna) {
+    Object.assign(t.style, { width: px(l.icon_size), height: px(l.icon_size), backgroundColor: c, transformOrigin: side ? (l.edge === "left" ? "left" : "right") : "bottom" });
+    if (i === 1 && l.open_windows) {
       const m = el("i");
-      const long = px(l.wielkosc_ikon * .4), thin = `${Math.max(2, 3 * k)}px`, off = `${-Math.max(3, 6 * k)}px`;
-      Object.assign(m.style, { backgroundColor: l.akcent }, side ? { width: thin, height: long, top: "30%", [l.krawedz === "lewa" ? "left" : "right"]: off } : { width: long, height: thin, left: "30%", bottom: off });
+      const long = px(l.icon_size * .4), thin = `${Math.max(2, 3 * k)}px`, off = `${-Math.max(3, 6 * k)}px`;
+      Object.assign(m.style, { backgroundColor: l.accent }, side ? { width: thin, height: long, top: "30%", [l.edge === "left" ? "left" : "right"]: off } : { width: long, height: thin, left: "30%", bottom: off });
       t.append(m);
     }
     bar.append(t);
   });
-  if (l.zegar) {
+  if (l.clock) {
     const c = el("span", "clock", "12:30");
     c.style.fontSize = px(16);
     c.style[side ? "height" : "width"] = px(50);
-    if (l.data) c.append(el("small", "", "Mon 14"));
+    if (l.date) c.append(el("small", "", "Mon 14"));
     bar.append(c);
   }
   screen.replaceChildren(bar);
-  if (l.gorny_pasek) {
+  if (l.top_bar) {
     const t = el("div", "top");
-    Object.assign(t.style, { backgroundColor: b.backgroundColor, color: l.tekst, height: px(28), lineHeight: px(28), fontSize: px(13) });
+    Object.assign(t.style, { backgroundColor: b.backgroundColor, color: l.text, height: px(28), lineHeight: px(28), fontSize: px(13) });
     t.append(el("span", "", "Explorer"), el("span", "", "12:30"));
     screen.append(t);
   }
@@ -89,8 +89,8 @@ function draw(screen, s, scale, width, height) {
   if (screen.id === "live") {
     const tiles = [...bar.querySelectorAll(".tile")];
     const grow = (at) => tiles.forEach((t, i) => {
-      const near = at < 0 ? 0 : Math.max(0, 1 - Math.abs(i - at) / (l.fala ? 3 : 1));
-      t.style.transform = `scale(${1 + (l.powiekszenie - 1) * near})`;
+      const near = at < 0 ? 0 : Math.max(0, 1 - Math.abs(i - at) / (l.wave ? 3 : 1));
+      t.style.transform = `scale(${1 + (l.magnification - 1) * near})`;
       t.style.zIndex = near ? 1 : 0;
     });
     tiles.forEach((t, i) => t.addEventListener("pointerenter", () => grow(i)));

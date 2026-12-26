@@ -7,10 +7,12 @@ data = "2026-12-26"
 pl = [
   "Patch notes w menu ustawień, razem ze zmianami sprzed pierwszego wydania",
   "Aktualizacje sprawdzasz pod numerem wersji, a codzienne sprawdzanie włączasz w Ustawieniach",
+  "Pliki ustawień i szablonów mają angielskie nazwy; stare polskie nadal się wczytują",
 ]
 en = [
   "Patch notes in the settings menu, including changes from before the first release",
   "Check for updates under the version number and turn on daily checks in Settings",
+  "Settings and theme files use English names; older files with Polish names still load",
 ]
 
 [[wersja]]

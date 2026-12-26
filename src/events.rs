@@ -20,26 +20,34 @@ pub enum Kind {
     Outlook,
     Caldav,
     Link,
+    #[serde(rename = "file", alias = "plik")]
     Plik,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct Account {
     pub id: String,
+    #[serde(rename = "kind", alias = "rodzaj")]
     pub rodzaj: Kind,
+    #[serde(rename = "name", alias = "nazwa")]
     pub nazwa: String,
+    #[serde(rename = "color", alias = "kolor")]
     pub kolor: String,
     #[serde(default)]
+    #[serde(rename = "server", alias = "serwer")]
     pub serwer: String,
     #[serde(default)]
+    #[serde(rename = "user", alias = "uzytkownik")]
     pub uzytkownik: String,
     #[serde(default)]
+    #[serde(rename = "file", alias = "plik")]
     pub plik: String,
 }
 
 #[derive(Default, Deserialize, Serialize)]
 struct Accounts {
     #[serde(default)]
+    #[serde(rename = "account", alias = "konto")]
     konto: Vec<Account>,
 }
 
@@ -360,6 +368,16 @@ pub fn due(day: i64, min: i32, ahead: i32) -> Vec<(Event, String, i32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn polish_accounts_still_load() {
+        let a: Accounts = toml::from_str("[[konto]]\nid = 'k1'\nrodzaj = 'plik'\nnazwa = 'Dom'\nkolor = '#112233'\nserwer = 's'\nuzytkownik = 'u'\nplik = 'a.ics'").unwrap();
+        assert_eq!((a.konto[0].rodzaj, a.konto[0].plik.as_str(), a.konto[0].uzytkownik.as_str()), (Kind::Plik, "a.ics", "u"));
+        let t = toml::to_string(&a).unwrap();
+        assert!(t.contains("[[account]]") && t.contains("kind = \"file\"") && t.contains("user = \"u\""), "{t}");
+        assert_eq!(toml::from_str::<Accounts>(&t).unwrap().konto, a.konto);
+    }
+
 
     #[test]
     fn cache_round_trip_is_encrypted() {

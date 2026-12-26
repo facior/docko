@@ -10,6 +10,7 @@ mod fetch;
 mod ics;
 mod lang;
 mod live;
+mod names;
 mod news;
 mod notice;
 mod panel;
@@ -301,8 +302,8 @@ impl Dock {
 
     fn edge(&self) -> Edge {
         match self.cfg.krawedz.as_str() {
-            "lewa" => Edge::Left,
-            "prawa" => Edge::Right,
+            "left" => Edge::Left,
+            "right" => Edge::Right,
             _ => Edge::Bottom,
         }
     }
@@ -358,7 +359,7 @@ impl Dock {
         }
         if !self.snapshot {
             let e = &self.cfg.dodatki;
-            events::tick(e.przypomnienia || e.wydarzenie || self.cfg.pulpit.iter().any(|d| d.widzet == "@kalendarz"));
+            events::tick(e.przypomnienia || e.wydarzenie || self.cfg.pulpit.iter().any(|d| d.widzet == "@calendar"));
         }
         desktop::sync(&self.cfg, &self.sys, self.scale, self.test, reload);
     }
@@ -479,8 +480,8 @@ impl Dock {
             return;
         }
         let left = match self.cfg.pozycja.as_str() {
-            "lewo" => x + 12.0,
-            "prawo" => x + w - 12.0 - bw * k,
+            "left" => x + 12.0,
+            "right" => x + w - 12.0 - bw * k,
             _ => x + (w - bw * k) / 2.0,
         };
         let gap = (self.cfg.od_dolu as f32 * self.scale * k).min(h - bh * k - 8.0);
@@ -589,8 +590,8 @@ impl Dock {
         let away = (self.cfg.od_dolu as f32 * s) as i32;
         // początek, środek albo koniec krawędzi
         let along = |from: i32, to: i32, size: i32| match self.cfg.pozycja.as_str() {
-            "lewo" => from + edge - side as i32,
-            "prawo" => to - edge - side as i32 - long as i32,
+            "left" => from + edge - side as i32,
+            "right" => to - edge - side as i32 - long as i32,
             _ => (from + to - size) / 2,
         };
         self.pos = match self.edge() {
