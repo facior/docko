@@ -1,0 +1,99 @@
+# Lista zmian: pokazują ją Patch notes, okno aktualizacji i strona wydania. Najnowsza wersja na górze.
+# pl i en muszą mieć tyle samo punktów.
+
+[[wersja]]
+numer = "0.3.3"
+data = "2026-12-26"
+pl = [
+  "Patch notes w menu ustawień, razem ze zmianami sprzed pierwszego wydania",
+  "Aktualizacje sprawdzasz pod numerem wersji, a codzienne sprawdzanie włączasz w Ustawieniach",
+]
+en = [
+  "Patch notes in the settings menu, including changes from before the first release",
+  "Check for updates under the version number and turn on daily checks in Settings",
+]
+
+[[wersja]]
+numer = "0.3.2"
+data = "2026-12-26"
+pl = [
+  "Wersja, stan aktualizacji i link do GitHuba na dole menu ustawień",
+  "Zgłaszanie pomysłów na GitHubie prosto z Docko",
+]
+en = [
+  "Version, update status and GitHub link at the bottom of the settings menu",
+  "Suggest ideas on GitHub right from Docko",
+]
+
+[[wersja]]
+numer = "0.3.1"
+data = "2026-12-26"
+pl = [
+  "Lista zmian w Ustawienia → Co nowego; po aktualizacji otwiera się sama",
+  "Okno aktualizacji mówi, co się zmieniło, zanim ją zainstalujesz",
+]
+en = [
+  "Release notes in Settings → What's new; they open by themselves after an update",
+  "The update window tells you what changed before you install",
+]
+
+[[wersja]]
+numer = "0.3.0"
+data = "2026-12-26"
+pl = [
+  "Historia schowka pod Ctrl+Alt+V",
+  "Liczniki na ikonach",
+  "Grupy ikon",
+  "Minutnik na docku",
+  "Zapamiętany układ okien",
+  "Automatyczne profile: w czasie gry albo o wybranej porze",
+  "Inny dock na dodatkowym monitorze",
+  "Jasny i ciemny motyw razem z Windows",
+  "Aktualizacje z GitHuba",
+  "Ekran powitalny przy pierwszym uruchomieniu",
+]
+en = [
+  "Clipboard history on Ctrl+Alt+V",
+  "Counters on icons",
+  "Icon groups",
+  "Timer on the dock",
+  "Saved window layout",
+  "Automatic profiles: while gaming or at a chosen time",
+  "A different dock on the extra monitor",
+  "Light and dark theme that follows Windows",
+  "Updates from GitHub",
+  "Welcome screen on first run",
+]
+
+# przed pierwszym wydaniem na GitHubie
+[[wersja]]
+numer = "0.1.0"
+data = "2026-12-26"
+pl = [
+  "Dock zamiast paska Windows i panel ustawień z podglądem",
+  "Cztery style: Wyspa, Przy krawędzi, Szkło i macOS z górnym paskiem",
+  "Widżety na docku i na pulpicie, także własne",
+  "Podłączanie własnych kalendarzy",
+  "Szablony wyglądu do zapisania i udostępnienia",
+  "Dock chowa się, gdy program zajmuje cały ekran",
+  "Język polski i angielski",
+  "Narzędzia: szukajka, próbnik kolorów, tekst z ekranu, okno na wierzchu, nie usypiaj",
+  "Strefy okien",
+  "Profile",
+  "Dock na drugim monitorze",
+  "Ikona Windows z menu: zablokuj, uśpij, wyłącz",
+]
+en = [
+  "A dock in place of the Windows taskbar, and a settings panel with a preview",
+  "Four styles: Island, Docked, Glass and macOS with a top bar",
+  "Widgets on the dock and the desktop, including your own",
+  "Connect your own calendars",
+  "Save and share themes",
+  "The dock hides when an app fills the screen",
+  "Polish and English",
+  "Tools: search, color picker, text from screen, always on top, keep awake",
+  "Window zones",
+  "Profiles",
+  "Dock on the second monitor",
+  "Windows icon with a menu: lock, sleep, shut down",
+]
