@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark">
+<title>Docko: a light dock for Windows</title>
+<meta name="description" content="A light, native dock for Windows that you can customize completely. Free styles made by the community.">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="site.css">
+<script type="module" src="site.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <a class="brand" href="#main"><img src="icon.png" alt="" width="28" height="28">Docko</a>
+  <nav aria-label="Main">
+    <a href="#styles">Styles</a>
+    <a href="#publish">Publish</a>
+    <a href="https://github.com/facior/docko">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+  <section class="hero">
+    <h1>Your dock, your rules.</h1>
+    <p>Docko replaces the Windows taskbar with a light, native dock. Change every color, size and corner, or grab a style someone else made.</p>
+    <p class="actions">
+      <a class="button main" href="https://github.com/facior/docko/releases/latest/download/Docko-Setup.exe">Download for Windows</a>
+      <a class="button" href="#styles">Browse styles</a>
+    </p>
+    <p class="small">Free. About 10 MB of RAM. The installer is not digitally signed, so Windows may show a warning.</p>
+    <div class="stage">
+      <div id="live" class="screen live"></div>
+      <div id="switch" class="switch" role="group" aria-label="Try a style"></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="features-title">
+    <h2 id="features-title">What it does</h2>
+    <ul class="features">
+      <li><h3>Dock on every monitor</h3><p>The same one, a different one, or just a clock and music.</p></li>
+      <li><h3>Widgets</h3><p>On the dock or the desktop. Make your own in the settings.</p></li>
+      <li><h3>Your calendars</h3><p>iCloud, Google, Outlook, CalDAV and plain .ics links.</p></li>
+      <li><h3>Tools on shortcuts</h3><p>Search, clipboard history, color picker and text from the screen.</p></li>
+      <li><h3>Window zones and layouts</h3><p>Snap windows while dragging, or open and place your apps with one click.</p></li>
+      <li><h3>Profiles</h3><p>Switch the whole setup by yourself, by time, or when a game starts.</p></li>
+    </ul>
+  </section>
+
+  <section id="styles" aria-labelledby="styles-title">
+    <h2 id="styles-title">Styles</h2>
+    <p>Download a style, then open Docko settings, go to <b>Themes</b> and choose <b>Import from file</b>. Your apps stay as they are.</p>
+    <h3>Built in</h3>
+    <ul id="built" class="grid"></ul>
+    <h3>From the community</h3>
+    <ul id="shared" class="grid" aria-live="polite"></ul>
+    <p id="status" class="status" role="status">Loading styles…</p>
+    <p><button id="more" class="button" type="button" hidden>Show more</button></p>
+  </section>
+
+  <section id="publish" aria-labelledby="publish-title">
+    <h2 id="publish-title">Publish your style</h2>
+    <p>In Docko, open <b>Themes</b>, save your look and click the share icon next to it. Then add the file here.</p>
+    <div class="publish">
+      <div>
+        <label id="drop" class="drop" for="file">
+          <input id="file" type="file" accept=".toml">
+          <span><b>Choose a style file</b> or drop it here</span>
+        </label>
+        <p id="problem" class="problem" role="alert"></p>
+        <label id="which-row" class="which" hidden>Style to publish <select id="which"></select></label>
+        <p><button id="send" class="button main" type="button" disabled>Continue on GitHub</button></p>
+        <p id="sent" class="status" role="status"></p>
+        <p class="small">You need a GitHub account. Your style and account name will be public. A check runs on its own and the style shows up here within a few minutes. Links to websites are removed from widgets.</p>
+      </div>
+      <div id="mine" class="mine"><p>Your style will show up here.</p></div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p><a href="https://github.com/facior/docko">Source code</a><a href="https://github.com/facior/docko/releases">All versions</a><a href="https://github.com/facior/docko/issues">Ideas and bugs</a></p>
+  <p class="small">This page sets no cookies. Styles are loaded from GitHub. They come from users and are only checked by a program.</p>
+</footer>
+<noscript><p class="noscript">Turn on JavaScript to see the styles.</p></noscript>
+</body>
+</html>

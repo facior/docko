@@ -4,6 +4,8 @@ A light, native dock for Windows that you can customize completely. Written in R
 
 **[Download the latest version](https://github.com/facior/docko/releases/latest)** and run `Docko-Setup.exe`.
 
+**[Website and style gallery](https://facior.github.io/docko/)**
+
 > The installer is not digitally signed, so Windows may show a warning.
 
 ## Features
@@ -32,6 +34,7 @@ A light, native dock for Windows that you can customize completely. Written in R
 
 **Themes**
 - Save your look and share it as a file
+- Download styles made by others, or [publish your own](https://facior.github.io/docko/#publish)
 
 Docko speaks English and Polish. Most features have their own switch, so you only run what you use.
 

@@ -1,0 +1,15 @@
+name: Publish a style
+description: Add your Docko style to the gallery on the website
+title: "[Style] "
+body:
+  - type: markdown
+    attributes:
+      value: The easiest way is the [website](https://facior.github.io/docko/#publish), which fills in this form for you. Your style will be public.
+  - type: textarea
+    id: style
+    attributes:
+      label: Style file
+      description: The whole content of the .toml file made with Share in Docko. One style per issue.
+      render: toml
+    validations:
+      required: true
