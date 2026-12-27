@@ -1,4 +1,4 @@
-//! Chowanie paska Windows. Pierwotny stan leży w pliku, więc wraca także po awarii docka.
+//! Hiding the Windows taskbar. The original state is kept in a file, so it comes back even after the dock crashes.
 use std::path::PathBuf;
 use windows::core::w;
 use windows::Win32::Foundation::*;
@@ -6,15 +6,17 @@ use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+pub const NOTE: &str = "taskbar-state.txt";
+
 fn file() -> PathBuf {
-    std::env::current_exe().unwrap_or_default().with_file_name("pasek-przed-ukryciem.txt")
+    crate::config::home().join(NOTE)
 }
 
 unsafe fn bar() -> Option<HWND> {
     FindWindowW(w!("Shell_TrayWnd"), None).ok()
 }
 
-/// Paski na dodatkowych monitorach
+/// Taskbars on extra monitors
 unsafe fn others(show: bool) {
     let mut last = None;
     while let Ok(b) = FindWindowExW(None, last, w!("Shell_SecondaryTrayWnd"), None) {
@@ -30,14 +32,14 @@ unsafe fn message(msg: u32, state: u32) -> usize {
     SHAppBarMessage(msg, &mut d)
 }
 
-/// Autoukrywanie oddaje miejsce oknom, a schowanie okna paska nie pozwala mu wysuwać się przy krawędzi.
-/// Wołane co sekundę, bo Eksplorator potrafi pokazać pasek ponownie.
-/// `all`: także na dodatkowych monitorach, gdy jest tam drugi dock.
+/// Auto-hide gives the space back to windows, and hiding the taskbar window keeps it from sliding out at the edge.
+/// Called every second, because Explorer may show the taskbar again.
+/// `all`: also on extra monitors, when there is a second dock.
 pub fn hide(all: bool) {
     unsafe {
         let Some(b) = bar() else { return };
         if !file().exists() {
-            // bez zapisanego stanu nie byłoby jak bezpiecznie wrócić
+            // without a saved state there would be no safe way back
             if std::fs::write(file(), (message(ABM_GETSTATE, 0) as u32).to_string()).is_err() {
                 return;
             }
@@ -53,11 +55,11 @@ pub fn hide(all: bool) {
     }
 }
 
-/// Przywraca pasek do stanu sprzed schowania. Bez zapisanego stanu nic nie robi.
+/// Brings the taskbar back to the state from before hiding. Without a saved state it does nothing.
 pub fn restore() {
     let Ok(old) = std::fs::read_to_string(file()) else { return };
     unsafe {
-        // Eksplorator może się właśnie uruchamiać ponownie
+        // Explorer may be restarting right now
         for _ in 0..50 {
             if let Some(b) = bar() {
                 message(ABM_SETSTATE, old.trim().parse().unwrap_or(0));
@@ -71,7 +73,7 @@ pub fn restore() {
     }
 }
 
-/// Czy ktoś właśnie używa pokazanego paska: kursor nad nim albo otwarte okienko z ikonami
+/// Is someone using the shown taskbar: the cursor is over it or the window with icons is open
 pub fn in_use() -> bool {
     unsafe {
         let mut p = POINT::default();
@@ -86,7 +88,7 @@ pub fn in_use() -> bool {
     }
 }
 
-/// Uruchamia strażnika: ten sam program, który czeka na koniec docka i przywraca pasek.
+/// Starts the guard: the same program, waiting for the dock to end to bring the taskbar back.
 pub fn guard() {
     if let Ok(exe) = std::env::current_exe() {
         let _ = std::process::Command::new(exe).args(["--straznik", &std::process::id().to_string()]).spawn();
@@ -103,7 +105,7 @@ pub fn run_guard(pid: u32) {
     restore();
 }
 
-/// Po awarii razem ze strażnikiem plik zostaje; nowy dock potrzebuje wtedy nowego strażnika.
+/// After a crash of both the dock and the guard the file stays; the new dock then needs a new guard.
 pub fn left_hidden() -> bool {
     file().exists()
 }

@@ -1,4 +1,4 @@
-//! Podgląd okien po najechaniu na ikonę. Miniatury rysuje Windows (DWM), więc nie zajmują pamięci docka.
+//! Window previews after hovering over an icon. Windows (DWM) draws the thumbnails, so they don't use the dock's memory.
 use crate::config::{color, Config};
 use crate::draw::Canvas;
 use crate::Edge;
@@ -20,7 +20,7 @@ struct Popup {
     cfg: Config,
     s: f32,
     tall: bool,
-    /// (kafelek, czy nad krzyżykiem)
+    /// (tile, whether over the close button)
     hot: Option<(usize, bool)>,
     away: u8,
 }
@@ -53,7 +53,7 @@ pub fn close() {
     }
 }
 
-/// `at` to punkt przy ikonie, od którego okienko się odsuwa; `area` to ekran, na którym ma się zmieścić.
+/// `at` is the point at the icon that the window keeps away from; `area` is the screen it has to fit on.
 pub fn show(windows: Vec<(isize, String)>, at: POINT, edge: Edge, area: RECT, cfg: &Config, s: f32) {
     if with(|p| p.windows.iter().map(|w| w.0).eq(windows.iter().take(MAX).map(|w| w.0))) == Some(true) {
         return;
@@ -111,19 +111,19 @@ impl Popup {
 
     fn paint(&self) {
         let (c, s) = (&self.canvas, self.s);
-        let ink = color(&self.cfg.tekst, 255);
-        c.fill(-2.0, -2.0, c.w as f32 + 4.0, c.h as f32 + 4.0, 0.0, color(&self.cfg.tlo, 255));
+        let ink = color(&self.cfg.text, 255);
+        c.fill(-2.0, -2.0, c.w as f32 + 4.0, c.h as f32 + 4.0, 0.0, color(&self.cfg.background, 255));
         for (i, (_, title)) in self.windows.iter().enumerate() {
             let (x, y) = self.tile(i);
             let hot = self.hot.filter(|h| h.0 == i);
             if hot.is_some() {
-                c.fill(x * s, y * s, TW * s, TH * s, 8.0 * s, color(&self.cfg.tekst, 34));
+                c.fill(x * s, y * s, TW * s, TH * s, 8.0 * s, color(&self.cfg.text, 34));
             }
             c.label(title, (x + 8.0) * s, (y + 5.0) * s, (TW - 44.0) * s, 24.0 * s, 12.0 * s, false, ink);
             if hot == Some((i, true)) {
                 c.fill((x + TW - 31.0) * s, (y + 5.0) * s, 26.0 * s, 24.0 * s, 6.0 * s, 0xffd13438);
             }
-            c.glyph("\u{E711}", (x + TW - 31.0) * s, (y + 5.0) * s, 26.0 * s, 24.0 * s, 10.0 * s, if hot == Some((i, true)) { 0xffffffff } else { color(&self.cfg.tekst, 170) });
+            c.glyph("\u{E711}", (x + TW - 31.0) * s, (y + 5.0) * s, 26.0 * s, 24.0 * s, 10.0 * s, if hot == Some((i, true)) { 0xffffffff } else { color(&self.cfg.text, 170) });
         }
         unsafe { let _ = InvalidateRect(Some(self.hwnd), None, false); }
     }
@@ -138,7 +138,7 @@ impl Popup {
     }
 }
 
-/// Kursor jest nad podglądem (z zapasem na przejście od docka)
+/// The cursor is over the preview (with some room for moving there from the dock)
 pub fn near(p: POINT) -> bool {
     with(|o| unsafe {
         let mut r = RECT::default();
@@ -154,7 +154,9 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         WM_PAINT => {
             let mut ps = PAINTSTRUCT::default();
             let dc = BeginPaint(hwnd, &mut ps);
-            with(|p| p.canvas.blit(dc));
+            if with(|p| p.canvas.blit(dc)).is_none() {
+                crate::draw::blit_last(hwnd, dc);
+            }
             let _ = EndPaint(hwnd, &ps);
         }
         WM_ERASEBKGND => return LRESULT(1),

@@ -1,5 +1,5 @@
-//! Karta Narzędzia. Szukajka, próbnik kolorów i tekst z ekranu działają w osobnym procesie, który żyje tylko
-//! tyle, co ich okno, więc nieużywane nie zajmują pamięci. Okno na wierzchu i blokadę usypiania prowadzi sam dock.
+//! The Tools tab. Search, the color picker and text from the screen run in a separate process that lives only as long
+//! as its window, so they use no memory when idle. The dock itself handles always on top and keeping the computer awake.
 use crate::config::{color, Config};
 use crate::draw::{Canvas, Image};
 use crate::lang::{self, tr};
@@ -26,9 +26,9 @@ pub const PIN: usize = 3;
 pub const CLIP: usize = 4;
 const NAMES: [&str; 3] = ["szukajka", "kolory", "tekst"];
 
-// ---------- skróty klawiszowe
+// ---------- hotkeys
 
-/// "Ctrl+Alt+F" -> (modyfikatory, klawisz)
+/// "Ctrl+Alt+F" -> (modifiers, key)
 pub fn parse_key(s: &str) -> Option<(HOT_KEY_MODIFIERS, u32)> {
     let mut m = HOT_KEY_MODIFIERS(0);
     let mut key = None;
@@ -44,7 +44,7 @@ pub fn parse_key(s: &str) -> Option<(HOT_KEY_MODIFIERS, u32)> {
             _ => key = Some(p.strip_prefix('F').and_then(|n| n.parse::<u32>().ok()).filter(|n| (1..=24).contains(n))? + VK_F1.0 as u32 - 1),
         }
     }
-    // sam Shift z literą to zwykłe pisanie
+    // Shift alone with a letter is ordinary typing
     key.filter(|_| m.0 & (MOD_CONTROL | MOD_ALT | MOD_WIN).0 != 0).map(|k| (m, k))
 }
 
@@ -59,7 +59,7 @@ fn key_name(m: HOT_KEY_MODIFIERS, k: u32) -> Option<String> {
     Some(mods.iter().filter(|x| m.0 & x.0 .0 != 0).map(|x| x.1).chain([key.as_str()]).collect::<Vec<_>>().join("+"))
 }
 
-/// Litera, którą na tej klawiaturze wpisuje Ctrl+Alt (czyli AltGr) z tym klawiszem, np. ą
+/// The letter that Ctrl+Alt (that is AltGr) types with this key on this keyboard, e.g. ą
 fn altgr(m: HOT_KEY_MODIFIERS, k: u32) -> Option<String> {
     if m.0 & (MOD_CONTROL | MOD_ALT).0 != (MOD_CONTROL | MOD_ALT).0 || m.0 & MOD_WIN.0 != 0 {
         return None;
@@ -71,12 +71,12 @@ fn altgr(m: HOT_KEY_MODIFIERS, k: u32) -> Option<String> {
         state[VK_SHIFT.0 as usize] = 0x80;
     }
     let mut b = [0u16; 8];
-    // 4 = nie zmienia stanu klawiatury
+    // 4 = doesn't change the keyboard state
     let n = unsafe { ToUnicodeEx(k, 0, &state, &mut b, 4, Some(GetKeyboardLayout(0))) };
     (n != 0).then(|| apps::wide(&b)).filter(|s| s.chars().all(|c| !c.is_control()))
 }
 
-/// Skrót wciśnięty w ustawieniach. None = wciśnięto na razie same klawisze Ctrl, Alt, Shift lub Win.
+/// The hotkey pressed in the settings. None = only Ctrl, Alt, Shift or Win were pressed so far.
 pub fn pressed(key: u32) -> Option<Result<String, String>> {
     if [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN].iter().any(|k| k.0 as u32 == key) {
         return None;
@@ -95,9 +95,9 @@ pub fn pressed(key: u32) -> Option<Result<String, String>> {
     })
 }
 
-// ---------- uruchamianie z docka
+// ---------- launching from the dock
 
-/// Skrót narzędzia. Drugi raz ten sam zamyka otwarte okno.
+/// A tool's hotkey. Pressing the same one again closes the open window.
 pub fn run(i: usize, cfg: &Config, s: f32, test: bool) {
     if i == PIN {
         return pin(cfg, s, test);
@@ -117,13 +117,13 @@ pub fn run(i: usize, cfg: &Config, s: f32, test: bool) {
             c.arg("--test");
         }
         if let Ok(p) = c.spawn() {
-            // skrót trafił do docka, więc to on może oddać pierwszy plan nowemu oknu
+            // the dock received the hotkey, so it is the one that can hand the foreground over to the new window
             let _ = AllowSetForegroundWindow(p.id());
         }
     }
 }
 
-// ---------- okno zawsze na wierzchu
+// ---------- always on top
 
 thread_local!(static PINNED: RefCell<Vec<isize>> = const { RefCell::new(vec![]) });
 
@@ -132,7 +132,7 @@ fn set_top(h: HWND, on: bool, border: u32) -> bool {
         if SetWindowPos(h, Some(if on { HWND_TOPMOST } else { HWND_NOTOPMOST }), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE).is_err() {
             return false;
         }
-        // kolor ramki rysuje sam Windows 11; starszy go pomija
+        // Windows 11 draws the frame color itself; older versions ignore it
         let c = if on { bgr(border).0 } else { DWMWA_COLOR_DEFAULT };
         let _ = DwmSetWindowAttribute(h, DWMWA_BORDER_COLOR, &c as *const _ as _, 4);
         true
@@ -142,7 +142,7 @@ fn set_top(h: HWND, on: bool, border: u32) -> bool {
 fn pin(cfg: &Config, s: f32, test: bool) {
     let h = unsafe { GetForegroundWindow() };
     let (title, sub) = toggle(h, cfg);
-    notice::show(&lang::message(&title), &sub, &cfg.akcent, cfg, s, 2500, test);
+    notice::show(&lang::message(&title), &sub, &cfg.accent, cfg, s, 2500, test);
 }
 
 fn toggle(h: HWND, cfg: &Config) -> (String, String) {
@@ -157,8 +157,8 @@ fn toggle(h: HWND, cfg: &Config) -> (String, String) {
     }
     let on = unsafe { GetWindowLongPtrW(h, GWL_EXSTYLE) } as u32 & WS_EX_TOPMOST.0 == 0;
     let title = apps::wide(&t);
-    if !set_top(h, on, color(&cfg.akcent, 255)) {
-        // program uruchomiony jako administrator
+    if !set_top(h, on, color(&cfg.accent, 255)) {
+        // an app run as administrator
         return ("Windows nie pozwala przypiąć tego okna".into(), title);
     }
     PINNED.with(|p| {
@@ -171,14 +171,14 @@ fn toggle(h: HWND, cfg: &Config) -> (String, String) {
     (if on { "Okno jest zawsze na wierzchu" } else { "Okno nie jest już na wierzchu" }.into(), title)
 }
 
-/// Wyłączenie narzędzia albo docka: przypięte okna wracają do zwykłej kolejności.
+/// Turning off the tool or the dock: pinned windows return to the normal order.
 pub fn release() {
     for h in PINNED.with(|p| std::mem::take(&mut *p.borrow_mut())) {
         set_top(HWND(h as _), false, 0);
     }
 }
 
-// ---------- wspólne dla okien narzędzi
+// ---------- shared by the tool windows
 
 pub fn bgr(argb: u32) -> COLORREF {
     COLORREF((argb & 255) << 16 | argb & 0xff00 | argb >> 16 & 255)
@@ -190,7 +190,7 @@ pub fn copy(text: &str, test: bool) -> bool {
     }
     let t: Vec<u16> = text.replace('\n', "\r\n").encode_utf16().chain([0]).collect();
     unsafe {
-        // schowek bywa przez chwilę zajęty przez inny program
+        // the clipboard may be busy for a moment with another program
         if !(0..10).any(|i| OpenClipboard(None).is_ok() || { std::thread::sleep(std::time::Duration::from_millis(20 * i)); false }) {
             return false;
         }
@@ -209,7 +209,7 @@ pub fn copy(text: &str, test: bool) -> bool {
     }
 }
 
-/// Monitor z kursorem: (cały, bez pasków, skala)
+/// The monitor with the cursor: (whole, without taskbars, scale)
 pub fn screen() -> (RECT, RECT, f32) {
     unsafe {
         let mut p = POINT::default();
@@ -221,7 +221,7 @@ pub fn screen() -> (RECT, RECT, f32) {
     }
 }
 
-/// Proces `--narzedzie nazwa`
+/// The `--narzedzie name` process
 pub fn main(name: &str, test: bool) {
     let cfg = std::fs::read_to_string(crate::config::path()).ok().and_then(|t| crate::config::parse(&t).ok()).unwrap_or_default();
     let cfg = crate::auto::themed(cfg, crate::auto::light());
@@ -239,8 +239,8 @@ pub fn main(name: &str, test: bool) {
             let Some((shot, r)) = overlay(true, &cfg, module.into(), test) else { return };
             let px = part(&shot, r);
             drop(shot);
-            // rozpoznawanie czeka na wynik, a na to pozwala tylko wątek bez okien
-            let bar = cfg.akcent.clone();
+            // recognition waits for its result, which only a thread without windows may do
+            let bar = cfg.accent.clone();
             match std::thread::spawn(move || recognize(px)).join().unwrap_or_else(|_| Err(String::new())) {
                 Ok(t) if t.is_empty() => ("Nie znaleziono tekstu".into(), tr("Zaznacz większy fragment albo powiększ tekst").into(), bar),
                 Ok(t) if copy(&t, test) => ("Skopiowano tekst".into(), t.lines().next().unwrap_or("").into(), bar),
@@ -264,9 +264,9 @@ fn rgb(c: u32) -> String {
     format!("rgb({}, {}, {})", c >> 16 & 255, c >> 8 & 255, c & 255)
 }
 
-// ---------- tekst z ekranu
+// ---------- text from the screen
 
-/// Zaznaczony fragment, powiększony, z marginesem w kolorze tła: tak silnik lepiej czyta drobne litery.
+/// The selected area, enlarged, with a margin in the background color: this way the engine reads small letters better.
 fn part(shot: &Canvas, r: RECT) -> (i32, i32, Vec<u8>) {
     let (w, h) = (r.right - r.left, r.bottom - r.top);
     let k = (4000.0 / w.max(h) as f32).min(2.0);
@@ -289,15 +289,15 @@ fn recognize((w, h, px): (i32, i32, Vec<u8>)) -> Result<String, String> {
     read().map_err(|e| e.message())
 }
 
-// ---------- wybór punktu albo fragmentu ekranu
+// ---------- choosing a point or an area of the screen
 
-/// pole lupy: tyle pikseli ekranu w boku, każdy tej wielkości
+/// magnifier: this many screen pixels per side, each of this size
 const CELLS: i32 = 11;
 const CELL: i32 = 13;
 
 struct Overlay {
     hwnd: HWND,
-    /// zaznaczanie fragmentu zamiast punktu
+    /// selecting an area instead of a point
     area: bool,
     cfg: Config,
     s: f32,
@@ -306,7 +306,7 @@ struct Overlay {
     origin: POINT,
     from: Option<POINT>,
     at: POINT,
-    /// lupa z kolorem albo podpowiedź u góry
+    /// the magnifier with the color, or the hint at the top
     tip: HWND,
     done: Option<RECT>,
     test: bool,
@@ -323,7 +323,7 @@ fn between(a: POINT, b: POINT) -> RECT {
 }
 
 impl Overlay {
-    /// Monitor pod kursorem we współrzędnych okna
+    /// The monitor under the cursor in window coordinates
     fn monitor(&self) -> RECT {
         unsafe {
             let m = MonitorFromPoint(POINT { x: self.at.x + self.origin.x, y: self.at.y + self.origin.y }, MONITOR_DEFAULTTONEAREST);
@@ -344,13 +344,13 @@ impl Overlay {
     fn card(&self, w: f32, h: f32) -> Canvas {
         let s = self.s;
         let c = Canvas::new((w * s) as i32, (h * s) as i32);
-        c.fill(0.0, 0.0, w * s, h * s, 12.0 * s, color(&self.cfg.tlo, 255));
-        c.outline(0.5, 0.5, w * s - 1.0, h * s - 1.0, 12.0 * s, color(&self.cfg.obwodka, 255), 1.0);
+        c.fill(0.0, 0.0, w * s, h * s, 12.0 * s, color(&self.cfg.background, 255));
+        c.outline(0.5, 0.5, w * s - 1.0, h * s - 1.0, 12.0 * s, color(&self.cfg.border, 255), 1.0);
         c
     }
 
     fn tip(&self) {
-        let (s, text) = (self.s, color(&self.cfg.tekst, 255));
+        let (s, text) = (self.s, color(&self.cfg.text, 255));
         let m = self.monitor();
         if self.area {
             let t = tr("Zaznacz fragment z tekstem   •   Enter: cały ekran   •   Esc: anuluj");
@@ -364,18 +364,18 @@ impl Overlay {
         let c = self.card(w, w + 72.0);
         let (p, cell) = ((10.0 * s) as i32, side / CELLS);
         c.zoom(&self.shot, self.at.x - CELLS / 2, self.at.y - CELLS / 2, CELLS, cell, p, p);
-        // środkowy piksel: ciemna i jasna ramka, widoczne na każdym tle
+        // the middle pixel: a dark and a light frame, visible on any background
         let mid = (p + CELLS / 2 * cell) as f32;
         c.outline(mid - 1.5, mid - 1.5, cell as f32 + 3.0, cell as f32 + 3.0, 1.0, 0xff000000, 1.0);
         c.outline(mid - 0.5, mid - 0.5, cell as f32 + 1.0, cell as f32 + 1.0, 1.0, 0xffffffff, 1.0);
         let col = self.shot.pixel(self.at.x, self.at.y) & 0xffffff;
         let y = w * s;
         c.fill(10.0 * s, y + 3.0 * s, 34.0 * s, 34.0 * s, 8.0 * s, 0xff000000 | col);
-        c.outline(10.0 * s, y + 3.0 * s, 34.0 * s, 34.0 * s, 8.0 * s, color(&self.cfg.tekst, 90), 1.0);
+        c.outline(10.0 * s, y + 3.0 * s, 34.0 * s, 34.0 * s, 8.0 * s, color(&self.cfg.text, 90), 1.0);
         c.label(&format!("#{col:06X}"), 50.0 * s, y, (w - 54.0) * s, 22.0 * s, 15.0 * s, true, text);
-        c.label(&rgb(col), 50.0 * s, y + 20.0 * s, (w - 54.0) * s, 20.0 * s, 12.0 * s, false, color(&self.cfg.tekst, 190));
-        c.text(tr("Klik kopiuje, Esc anuluje"), 0.0, y + 42.0 * s, w * s, 22.0 * s, 12.0 * s, false, color(&self.cfg.tekst, 190), true);
-        // po drugiej stronie kursora, gdy brakuje miejsca
+        c.label(&rgb(col), 50.0 * s, y + 20.0 * s, (w - 54.0) * s, 20.0 * s, 12.0 * s, false, color(&self.cfg.text, 190));
+        c.text(tr("Klik kopiuje, Esc anuluje"), 0.0, y + 42.0 * s, w * s, 22.0 * s, 12.0 * s, false, color(&self.cfg.text, 190), true);
+        // on the other side of the cursor when there is no room
         let gap = (22.0 * s) as i32;
         let x = if self.at.x + gap + c.w > m.right { self.at.x - gap - c.w } else { self.at.x + gap };
         let y = if self.at.y + gap + c.h > m.bottom { self.at.y - gap - c.h } else { self.at.y + gap };
@@ -404,12 +404,12 @@ impl Overlay {
             let sel = self.mark().filter(|m| m.right > m.left && m.bottom > m.top);
             if let Some(m) = sel {
                 self.shot.blit_part(dc, m);
-                let b = CreateSolidBrush(bgr(color(&self.cfg.akcent, 255)));
+                let b = CreateSolidBrush(bgr(color(&self.cfg.accent, 255)));
                 for i in 1..=2 {
                     FrameRect(dc, &RECT { left: m.left - i, top: m.top - i, right: m.right + i, bottom: m.bottom + i }, b);
                 }
                 let _ = DeleteObject(b.into());
-                // reszta omija zaznaczenie, więc nic nie miga
+                // the rest goes around the selection, so nothing flickers
                 ExcludeClipRect(dc, m.left - 2, m.top - 2, m.right + 2, m.bottom + 2);
             }
             dim.blit_part(dc, r);
@@ -426,7 +426,7 @@ impl Overlay {
     }
 }
 
-/// Zamrożony obraz ekranu, na którym wybiera się punkt albo fragment. None = anulowano.
+/// A frozen picture of the screen on which a point or an area is chosen. None = cancelled.
 fn overlay(area: bool, cfg: &Config, module: HINSTANCE, test: bool) -> Option<(Canvas, RECT)> {
     unsafe {
         let g = |i| GetSystemMetrics(i);
@@ -512,14 +512,14 @@ unsafe extern "system" fn overlay_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
             }
             _ => {}
         },
-        // przejście do innego programu anuluje
+        // switching to another program cancels
         WM_ACTIVATE if wp.0 & 0xffff == 0 && over(|o| o.test) == Some(false) => { let _ = DestroyWindow(hwnd); }
         _ => return DefWindowProcW(hwnd, msg, wp, lp),
     }
     LRESULT(0)
 }
 
-// ---------- szukajka
+// ---------- search
 
 const SW: f32 = 620.0;
 const INPUT: f32 = 60.0;
@@ -528,7 +528,7 @@ const SHOWN: usize = 8;
 const FOOT: f32 = 34.0;
 const SH: f32 = INPUT + 8.0 + SHOWN as f32 * LINE + 6.0 + FOOT;
 
-/// Rodzaj wyniku i to, co zrobi Enter
+/// The kind of result and what Enter will do
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum What {
     App,
@@ -543,13 +543,13 @@ struct Hit {
     what: What,
     name: String,
     note: String,
-    /// ścieżka albo tekst do schowka
+    /// a path, or text for the clipboard
     target: String,
 }
 
-/// Polecenia: (nazwa, ikona)
+/// Commands: (name, icon)
 const COMMANDS: [(&str, &str); 5] = [("Zablokuj komputer", "\u{E72E}"), ("Uśpij komputer", "\u{E708}"), ("Uruchom ponownie komputer", "\u{E777}"), ("Wyłącz komputer", "\u{E7E8}"), ("Ustawienia Docko", "\u{E713}")];
-/// (nazwa do porównań, ścieżka); rośnie w czasie szukania
+/// (name to compare, path); grows during the search
 static FILES: Mutex<Vec<(String, String)>> = Mutex::new(vec![]);
 const MAX_FILES: usize = 150_000;
 
@@ -560,18 +560,18 @@ struct Search {
     s: f32,
     canvas: Canvas,
     brush: HBRUSH,
-    /// (nazwa, co uruchomić)
+    /// (name, what to launch)
     all: Vec<(String, String)>,
     pins: Vec<(String, String)>,
     profiles: Vec<String>,
     hits: Vec<Hit>,
-    /// szukanie plików: 0 = nie zaczęte, 1 = trwa, 2 = gotowe
+    /// file search: 0 = not started, 1 = running, 2 = done
     files: u8,
     ready: bool,
     empty: bool,
     sel: usize,
     icons: HashMap<String, Option<Image>>,
-    /// ostatnie położenie myszy; lista zmieniona pod nieruchomym kursorem nie przestawia wyboru
+    /// the last mouse position; a list that changes under a still cursor doesn't move the selection
     mouse: (i32, i32),
     test: bool,
 }
@@ -583,12 +583,12 @@ fn find<R>(f: impl FnOnce(&mut Search) -> R) -> Option<R> {
     FIND.with(|o| o.try_borrow_mut().ok().and_then(|mut o| o.as_mut().map(f)))
 }
 
-/// Małe litery bez polskich znaków, żeby „zdjecia” znalazło „Zdjęcia”
+/// Lowercase without Polish diacritics, so that "zdjecia" finds "Zdjęcia"
 fn plain(s: &str) -> String {
     s.to_lowercase().chars().map(|c| match c { 'ą' => 'a', 'ć' => 'c', 'ę' => 'e', 'ł' => 'l', 'ń' => 'n', 'ó' => 'o', 'ś' => 's', 'ź' | 'ż' => 'z', c => c }).collect()
 }
 
-/// Jak dobrze nazwa pasuje do wpisanego tekstu; mniej = lepiej, None = wcale.
+/// How well a name matches the typed text; less = better, None = not at all.
 fn rank(name: &str, q: &str) -> Option<u32> {
     let (n, q) = (plain(name), plain(q.trim()));
     let words: Vec<&str> = n.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
@@ -605,11 +605,11 @@ fn rank(name: &str, q: &str) -> Option<u32> {
     } else {
         return None;
     };
-    // deinstalatory i pomoc rzadko są tym, czego ktoś szuka
+    // uninstallers and help are rarely what someone is looking for
     Some(base + if ["uninstall", "odinstaluj", "readme", "help", "pomoc"].iter().any(|b| n.contains(b) && !q.contains(b)) { 10 } else { 0 })
 }
 
-/// Wynik działania, np. "125*1,23" albo "(2+3)^2"; None = to nie jest działanie
+/// The result of a calculation, e.g. "125*1,23" or "(2+3)^2"; None = this is not a calculation
 fn sum(q: &str) -> Option<f64> {
     struct P<'a>(&'a [u8]);
     impl P<'_> {
@@ -662,7 +662,7 @@ fn sum(q: &str) -> Option<f64> {
     p.add().filter(|v| p.0.is_empty() && v.is_finite())
 }
 
-/// Bez ogonków typu 0,30000000000000004
+/// Without tails like 0.30000000000000004
 fn number(v: f64, comma: bool) -> String {
     let t = if v != 0.0 && !(1e-6..1e15).contains(&v.abs()) { format!("{v:e}") } else {
         let digits = (11 - v.abs().max(1.0).log10() as i32).clamp(0, 10) as usize;
@@ -673,7 +673,7 @@ fn number(v: f64, comma: bool) -> String {
     if comma { t.replace('.', ",") } else { t }
 }
 
-/// Nazwy plików z folderów użytkownika. Najpierw płytkie foldery, bo tam zwykle leży to, czego się szuka.
+/// File names from the user's folders. Shallow folders first, because that's where the wanted file usually is.
 fn walk(roots: Vec<std::path::PathBuf>, mut found: impl FnMut(Vec<(String, String)>) -> bool) {
     use std::os::windows::fs::MetadataExt;
     let mut dirs: std::collections::VecDeque<_> = roots.into_iter().collect();
@@ -682,11 +682,11 @@ fn walk(roots: Vec<std::path::PathBuf>, mut found: impl FnMut(Vec<(String, Strin
         for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
             let Ok(m) = e.metadata() else { continue };
-            // ukryte i systemowe
+            // hidden and system ones
             if m.file_attributes() & 6 != 0 || name.starts_with('.') || ["node_modules", "target", "__pycache__"].contains(&name.as_str()) {
                 continue;
             }
-            // dowiązania mogłyby zapętlić szukanie
+            // links could make the search loop
             if m.is_dir() && !m.file_type().is_symlink() {
                 dirs.push_back(e.path());
             }
@@ -703,7 +703,7 @@ fn walk(roots: Vec<std::path::PathBuf>, mut found: impl FnMut(Vec<(String, Strin
     found(part);
 }
 
-/// Wszystko z listy aplikacji Windows: programy z menu Start i ze Sklepu
+/// Everything from the Windows app list: apps from the Start menu and the Store
 fn installed() -> windows::core::Result<Vec<(String, String)>> {
     unsafe {
         let text = |p: PWSTR| {
@@ -737,7 +737,7 @@ impl Hit {
 }
 
 impl Search {
-    /// `keep`: doszły nowe wyniki, więc wybór zostaje na tym samym
+    /// `keep`: new results came in, so the selection stays on the same one
     fn filter(&mut self, keep: bool) {
         let old = self.hits.get(self.sel).filter(|_| keep).map(|h| (h.what, h.target.clone()));
         let mut b = [0u16; 200];
@@ -755,10 +755,10 @@ impl Search {
     }
 
     fn results(&mut self, q: &str) -> Vec<Hit> {
-        let t = self.cfg.narzedzia.clone();
+        let t = self.cfg.tools.clone();
         let n = q.chars().count();
         let mut v: Vec<(u32, usize, Hit)> = self.all.iter().filter_map(|a| rank(&a.0, q).map(|r| (r, a.0.chars().count(), Hit { what: What::App, name: a.0.clone(), note: String::new(), target: a.1.clone() }))).collect();
-        if t.szukaj_polecen && n > 1 {
+        if t.search_commands && n > 1 {
             let mut add = |what, name: &str, other: &str| {
                 if let Some(r) = rank(name, q).into_iter().chain(rank(other, q)).min() {
                     let note = if matches!(what, What::Profile(_)) { "Przełącz profil" } else { "Polecenie" };
@@ -770,7 +770,7 @@ impl Search {
         }
         v.sort_by_key(|x| (x.0, x.1));
         let mut files = vec![];
-        if t.szukaj_plikow && n > 2 {
+        if t.search_files && n > 2 {
             if self.files == 0 {
                 self.files = 1;
                 self.look();
@@ -780,7 +780,7 @@ impl Search {
             if let Ok(all) = FILES.lock() {
                 let mut f: Vec<_> = all.iter().filter(|f| words.iter().all(|w| f.0.contains(w))).filter_map(|f| rank(&f.0, q).map(|r| (r, f.1.matches('\\').count(), f.0.len(), f))).collect();
                 f.sort_by_key(|x| (x.0, x.1, x.2));
-                // wiele plików o tej samej nazwie nie zasypuje listy
+                // many files with the same name don't flood the list
                 let mut same = HashMap::new();
                 f.retain(|x| { let n = same.entry(x.3 .0.as_str()).or_insert(0); *n += 1; *n < 3 });
                 files = f.into_iter().take(SHOWN).map(|x| {
@@ -790,9 +790,9 @@ impl Search {
                 }).collect();
             }
         }
-        let sum = if t.szukaj_obliczen { sum(q) } else { None }.map(|v| number(v, lang::polish()));
+        let sum = if t.search_math { sum(q) } else { None }.map(|v| number(v, lang::polish()));
         let mut out: Vec<Hit> = sum.into_iter().map(|t| Hit { what: What::Sum, name: format!("= {t}"), note: tr("Enter kopiuje wynik").into(), target: t }).collect();
-        // pliki mają zawsze trochę miejsca, ale programy są pierwsze
+        // files always get some room, but apps come first
         let room = SHOWN - out.len() - files.len().min(3);
         out.extend(v.into_iter().take(room).map(|x| x.2));
         out.extend(files);
@@ -815,7 +815,7 @@ impl Search {
         });
     }
 
-    /// Ikony dochodzą po jednej, żeby pisanie nie czekało
+    /// Icons come in one by one, so typing doesn't have to wait
     fn more(&self) {
         if self.hits.iter().any(|h| h.pictured() && !self.icons.contains_key(&h.target)) {
             unsafe { let _ = PostMessageW(Some(self.hwnd), WM_APP + 1, WPARAM(0), LPARAM(0)); }
@@ -837,9 +837,9 @@ impl Search {
 
     fn paint(&self) {
         let (c, s) = (&self.canvas, self.s);
-        let text = |a| color(&self.cfg.tekst, a);
-        let accent = color(&self.cfg.akcent, 255);
-        c.fill(-9.0, -9.0, SW * s + 18.0, SH * s + 18.0, 0.0, color(&self.cfg.tlo, 255));
+        let text = |a| color(&self.cfg.text, a);
+        let accent = color(&self.cfg.accent, 255);
+        c.fill(-9.0, -9.0, SW * s + 18.0, SH * s + 18.0, 0.0, color(&self.cfg.background, 255));
         c.glyph("\u{E721}", 16.0 * s, 0.0, 30.0 * s, INPUT * s, 18.0 * s, accent);
         c.fill(0.0, INPUT * s, SW * s, 1.0, 0.0, text(40));
         if self.empty {
@@ -897,14 +897,14 @@ fn search(cfg: Config, module: HINSTANCE, test: bool) {
         let (x, y) = ((a.left + a.right - bw) / 2, a.top + ((a.bottom - a.top - bh) as f32 * 0.35) as i32 - if test { 10_000 } else { 0 });
         let Ok(hwnd) = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, class.lpszClassName, &lang::wide("Szukajka programów"), WS_POPUP | WS_CLIPCHILDREN, x, y, bw, bh, None, None, Some(module), None) else { return };
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &DWMWCP_ROUND as *const _ as _, 4);
-        let _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &bgr(color(&cfg.obwodka, 255)) as *const _ as _, 4);
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &bgr(color(&cfg.border, 255)) as *const _ as _, 4);
         let k = |v: f32| (v * s) as i32;
         let Ok(edit) = CreateWindowExW(WINDOW_EX_STYLE(0), w!("EDIT"), None, WS_CHILD | WS_VISIBLE | WINDOW_STYLE(ES_AUTOHSCROLL as u32), k(58.0), k(16.0), k(SW - 300.0), k(26.0), Some(hwnd), None, None, None) else { return };
         let font = CreateFontW((-18.0 * s) as i32, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, w!("Segoe UI"));
         SendMessageW(edit, WM_SETFONT, Some(WPARAM(font.0 as usize)), Some(LPARAM(1)));
         SendMessageW(edit, 0x00C5 /* EM_LIMITTEXT */, Some(WPARAM(100)), None);
-        let pins = cfg.przypiete.iter().flat_map(|p| apps::members(p).map_or(vec![p.as_str()], |g| g.1)).map(|p| (apps::pin(p).name, p.to_string())).collect();
-        let brush = CreateSolidBrush(bgr(color(&cfg.tlo, 255)));
+        let pins = cfg.pinned.iter().filter(|p| !p.starts_with('@') || apps::members(p).is_some()).flat_map(|p| apps::members(p).map_or(vec![p.as_str()], |g| g.1)).map(|p| (apps::pin(p).name, p.to_string())).collect();
+        let brush = CreateSolidBrush(bgr(color(&cfg.background, 255)));
         FIND.with(|f| *f.borrow_mut() = Some(Search { hwnd, edit, cfg, s, canvas: Canvas::new(bw, bh), brush, all: vec![], pins, profiles: crate::profiles::list(), hits: vec![], files: 0, ready: false, empty: true, sel: 0, icons: HashMap::new(), mouse: (0, 0), test }));
         find(|f| f.filter(false));
         let to = hwnd.0 as isize;
@@ -934,7 +934,7 @@ fn search(cfg: Config, module: HINSTANCE, test: bool) {
     }
 }
 
-/// Klawisze listy; resztę dostaje pole tekstowe
+/// Keys of the list; the text field gets the rest
 fn key(hwnd: HWND, k: VIRTUAL_KEY) -> bool {
     let step = |d: i32| {
         find(|f| if !f.hits.is_empty() {
@@ -948,7 +948,7 @@ fn key(hwnd: HWND, k: VIRTUAL_KEY) -> bool {
         VK_TAB => step(if unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0 { -1 } else { 1 }),
         VK_RETURN => launch(hwnd),
         VK_ESCAPE => unsafe { let _ = DestroyWindow(hwnd); },
-        // z Altem to polskie „ą”
+        // with Alt this is the Polish "ą"
         VK_A if unsafe { GetKeyState(VK_CONTROL.0 as i32) < 0 && GetKeyState(VK_MENU.0 as i32) >= 0 } => {
             if let Some(e) = find(|f| f.edit) {
                 unsafe { SendMessageW(e, 0x00B1 /* EM_SETSEL */, Some(WPARAM(0)), Some(LPARAM(-1))); }
@@ -961,10 +961,10 @@ fn key(hwnd: HWND, k: VIRTUAL_KEY) -> bool {
 
 thread_local!(static LATER: std::cell::Cell<Option<What>> = const { std::cell::Cell::new(None) });
 
-/// Pierwsze cztery polecenia, bez pytania
+/// The first four commands, without asking
 pub fn power(i: usize) {
     use std::os::windows::process::CommandExt;
-    // bez wymuszania: Windows zapyta o niezapisane pliki
+    // without forcing: Windows will ask about unsaved files
     let shutdown = |how| { let _ = std::process::Command::new("shutdown").args([how, "/t", "0"]).creation_flags(0x0800_0000).spawn(); };
     unsafe {
         match i {
@@ -1003,7 +1003,7 @@ fn launch(hwnd: HWND) {
         _ if test => { let _ = std::fs::write(crate::config::path().with_file_name("narzedzie.txt"), format!("{:?} {}", h.what, h.target)); }
         What::App | What::File => crate::open(&h.target),
         What::Sum => { copy(&h.target, false); }
-        // dopiero po zamknięciu okna, bo może jeszcze zapytać
+        // only after the window closes, because it may still ask
         What::Command(_) | What::Profile(_) => LATER.with(|l| l.set(Some(h.what))),
     }
     unsafe { let _ = DestroyWindow(hwnd); }
@@ -1015,12 +1015,14 @@ unsafe extern "system" fn search_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
         WM_PAINT => {
             let mut ps = PAINTSTRUCT::default();
             let dc = BeginPaint(hwnd, &mut ps);
-            find(|f| f.canvas.blit(dc));
+            if find(|f| f.canvas.blit(dc)).is_none() {
+                crate::draw::blit_last(hwnd, dc);
+            }
             let _ = EndPaint(hwnd, &ps);
         }
         WM_ERASEBKGND => return LRESULT(1),
         WM_COMMAND if (wp.0 >> 16) as u32 == EN_CHANGE => { find(|f| f.filter(false)); }
-        // lista programów gotowa
+        // the app list is ready
         WM_APP => {
             find(|f| {
                 f.all = INSTALLED.lock().map(|mut l| std::mem::take(&mut *l)).unwrap_or_default();
@@ -1054,7 +1056,7 @@ unsafe extern "system" fn search_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
         }
         WM_CTLCOLOREDIT => {
             let dc = HDC(wp.0 as _);
-            if let Some((t, b, brush)) = find(|f| (bgr(color(&f.cfg.tekst, 255)), bgr(color(&f.cfg.tlo, 255)), f.brush)) {
+            if let Some((t, b, brush)) = find(|f| (bgr(color(&f.cfg.text, 255)), bgr(color(&f.cfg.background, 255)), f.brush)) {
                 SetTextColor(dc, t);
                 SetBkColor(dc, b);
                 return LRESULT(brush.0 as isize);
@@ -1125,7 +1127,7 @@ mod tests {
         assert_eq!(v, ["a", "raport.docx", "umowa lodz.pdf"]);
     }
 
-    /// Prawdziwe rozpoznawanie: jasny drobny tekst na ciemnym tle
+    /// Real recognition: small light text on a dark background
     #[test]
     fn reads_text() {
         crate::draw::init();

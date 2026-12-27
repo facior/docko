@@ -1,4 +1,4 @@
-//! Rysowanie przez GDI+ do bitmapy w pamięci (bez GPU i bez przeglądarki).
+//! Drawing with GDI+ into a bitmap in memory (no GPU and no browser).
 use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::{Gdi::*, GdiPlus::*};
@@ -9,7 +9,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 const PARGB: i32 = 0x000E200B;
 const PNG: windows::core::GUID = windows::core::GUID::from_u128(0x557CF406_1A04_11D3_9A73_0000F81EF32E);
 
-/// (plik PNG, szerokość, wysokość, miniatura mieszcząca się w tw x th); bitmapa zostaje u właściciela
+/// (PNG file, width, height, thumbnail that fits in tw x th); the bitmap stays with its owner
 pub fn to_png(b: HBITMAP, tw: i32, th: i32) -> Option<(Vec<u8>, i32, i32, (i32, i32, Vec<u8>))> {
     unsafe {
         let mut i = std::ptr::null_mut();
@@ -53,6 +53,28 @@ pub fn from_png(b: &[u8]) -> Option<HBITMAP> {
     }
 }
 
+/// An image file scaled to fit in w x h; `cover` fills the whole area and crops instead
+pub fn picture(path: &str, w: i32, h: i32, cover: bool) -> Option<(i32, i32, Vec<u8>)> {
+    if std::fs::metadata(path).ok()?.len() > 50 << 20 {
+        return None;
+    }
+    unsafe {
+        let mut i = std::ptr::null_mut();
+        if GdipLoadImageFromFile(&HSTRING::from(path), &mut i) != Ok {
+            return None;
+        }
+        let (mut iw, mut ih) = (0, 0);
+        GdipGetImageWidth(i, &mut iw);
+        GdipGetImageHeight(i, &mut ih);
+        let (iw, ih, wf, hf) = (iw.max(1) as f32, ih.max(1) as f32, w as f32, h as f32);
+        let k = if cover { (wf / iw).max(hf / ih) } else { (wf / iw).min(hf / ih) };
+        let c = Canvas::new(w, h);
+        GdipDrawImageRect(c.g, i, (wf - iw * k) / 2.0, (hf - ih * k) / 2.0, iw * k, ih * k);
+        GdipDisposeImage(i);
+        Some((w, h, c.bytes()))
+    }
+}
+
 pub fn init() {
     unsafe {
         let mut token = 0;
@@ -87,6 +109,9 @@ pub struct Canvas {
     bits: *mut u8,
     image: *mut GpBitmap,
     g: *mut GpGraphics,
+    /// text font and its scale; only the dock and what belongs to it change them
+    face: std::cell::RefCell<HSTRING>,
+    scale: std::cell::Cell<f32>,
 }
 
 impl Canvas {
@@ -105,8 +130,65 @@ impl Canvas {
             GdipSetInterpolationMode(g, InterpolationModeHighQualityBicubic);
             GdipSetPixelOffsetMode(g, PixelOffsetModeHighQuality);
             GdipSetTextRenderingHint(g, TextRenderingHintAntiAliasGridFit);
-            Self { w, h, dc, bmp, old, bits: bits as _, image, g }
+            Self { w, h, dc, bmp, old, bits: bits as _, image, g, face: Default::default(), scale: std::cell::Cell::new(1.0) }
         }
+    }
+    /// The user's font for everything written from now on
+    pub fn font(&self, s: &crate::config::Style) {
+        *self.face.borrow_mut() = HSTRING::from(&s.font);
+        self.scale.set(s.text_size as f32 / 100.0);
+    }
+    /// As `fill`, but from one color to another: down or across
+    #[allow(clippy::too_many_arguments)]
+    pub fn gradient(&self, x: f32, y: f32, w: f32, h: f32, r: f32, from: u32, to: u32, across: bool) {
+        unsafe {
+            let p = Self::rounded(x, y, w, h, r);
+            let mut b = std::ptr::null_mut();
+            // a little larger, because the brush repeats and its edge would show the other color
+            let area = RectF { X: x - 1.0, Y: y - 1.0, Width: w + 2.0, Height: h + 2.0 };
+            GdipCreateLineBrushFromRect(&area, from, to, if across { LinearGradientModeHorizontal } else { LinearGradientModeVertical }, WrapModeTileFlipXY, &mut b);
+            GdipFillPath(self.g, b as _, p);
+            GdipDeleteBrush(b as _);
+            GdipDeletePath(p);
+        }
+    }
+    /// A soft shadow around a rounded rectangle; nothing is drawn under it, so a transparent dock stays clean
+    pub fn shadow(&self, x: f32, y: f32, w: f32, h: f32, r: f32, size: f32) {
+        let n = size.ceil() as i32;
+        for i in 0..n {
+            let d = i as f32 + 0.5;
+            let fade = 1.0 - d / size.max(1.0);
+            self.outline(x - d, y - d, w + 2.0 * d, h + 2.0 * d, r + d, ((90.0 * fade * fade) as u32) << 24, 1.4);
+        }
+    }
+    /// A line chart of values 0-1 with a light area below it
+    pub fn chart(&self, v: &[f32], x: f32, y: f32, w: f32, h: f32, width: f32, argb: u32) {
+        if v.len() < 2 {
+            return;
+        }
+        let mut p: Vec<PointF> = v.iter().enumerate().map(|(i, a)| PointF { X: x + w * i as f32 / (v.len() - 1) as f32, Y: y + h * (1.0 - a.clamp(0.0, 1.0)) }).collect();
+        unsafe {
+            let (mut pen, mut b) = (std::ptr::null_mut(), std::ptr::null_mut());
+            GdipCreatePen1(argb, width, UnitPixel, &mut pen);
+            GdipDrawLines(self.g, pen, p.as_ptr(), p.len() as i32);
+            GdipDeletePen(pen);
+            p.extend([PointF { X: x + w, Y: y + h }, PointF { X: x, Y: y + h }]);
+            GdipCreateSolidFill(argb & 0xffffff | 0x30000000, &mut b);
+            GdipFillPolygon(self.g, b as _, p.as_ptr(), p.len() as i32, FillModeAlternate);
+            GdipDeleteBrush(b as _);
+        }
+    }
+    /// Makes the whole picture more transparent
+    pub fn fade(&self, percent: u32) {
+        unsafe {
+            GdipFlush(self.g, FlushIntentionSync);
+            std::slice::from_raw_parts_mut(self.bits, (self.w * self.h * 4) as usize).iter_mut().for_each(|b| *b = (*b as u32 * percent.min(100) / 100) as u8);
+        }
+    }
+    pub fn from_picture((w, h, px): (i32, i32, Vec<u8>)) -> Self {
+        let c = Self::new(w, h);
+        c.image_rect(&Image::new((w, h, px)), 0.0, 0.0, w as f32, h as f32);
+        c
     }
     pub fn clear(&self) {
         unsafe { std::ptr::write_bytes(self.bits, 0, (self.w * self.h * 4) as usize) };
@@ -149,7 +231,7 @@ impl Canvas {
     pub fn image_rect(&self, i: &Image, x: f32, y: f32, w: f32, h: f32) {
         unsafe { GdipDrawImageRect(self.g, i.ptr as _, x, y, w, h) };
     }
-    /// Inna bitmapa przeskalowana do prostokąta, przycięta do `clip`
+    /// Another bitmap scaled to a rectangle and cropped to `clip`
     pub fn canvas(&self, o: &Canvas, x: f32, y: f32, k: f32, clip: (f32, f32, f32, f32)) {
         unsafe {
             GdipFlush(o.g, FlushIntentionSync);
@@ -158,7 +240,7 @@ impl Canvas {
             GdipResetClip(self.g);
         }
     }
-    /// Zaokrąglony prostokąt wypełniony bitmapą dopasowaną do szerokości
+    /// A rounded rectangle filled with a bitmap fitted to its width
     pub fn texture(&self, o: &Canvas, x: f32, y: f32, w: f32, h: f32, r: f32) {
         unsafe {
             GdipFlush(o.g, FlushIntentionSync);
@@ -173,7 +255,7 @@ impl Canvas {
             GdipDeleteBrush(b as _);
         }
     }
-    /// Kółko z kolorami tęczy: „wybierz własny”
+    /// A circle with rainbow colors: "choose your own"
     pub fn wheel(&self, x: f32, y: f32, r: f32) {
         for (i, col) in [0xffff6b6b, 0xffffc14d, 0xff7ed67e, 0xff4fc4d9, 0xff6f8cff, 0xffd67eea].into_iter().enumerate() {
             unsafe {
@@ -184,15 +266,20 @@ impl Canvas {
             }
         }
     }
-    /// Jednoliniowy tekst wyśrodkowany w prostokącie; `draw = false` tylko mierzy szerokość.
+    /// One line of text centered in a rectangle; `draw = false` only measures the width.
     pub fn text(&self, s: &str, x: f32, y: f32, w: f32, h: f32, size: f32, bold: bool, argb: u32, draw: bool) -> f32 {
-        self.string(s, x, y, w, h, size, bold, argb, draw, StringAlignmentCenter, w!("Segoe UI"))
+        self.string(s, x, y, w, h, size * self.scale.get(), bold, argb, draw, StringAlignmentCenter, self.face())
     }
-    /// Tekst od lewej
+    /// Text aligned to the left
     pub fn label(&self, s: &str, x: f32, y: f32, w: f32, h: f32, size: f32, bold: bool, argb: u32) {
-        self.string(s, x, y, w, h, size, bold, argb, true, StringAlignmentNear, w!("Segoe UI"));
+        self.string(s, x, y, w, h, size * self.scale.get(), bold, argb, true, StringAlignmentNear, self.face());
     }
-    /// Symbol z czcionki ikon Windows
+    fn face(&self) -> PCWSTR {
+        let f = self.face.borrow();
+        // the text stays in `self` until the next change of the font
+        if f.is_empty() { w!("Segoe UI") } else { PCWSTR(f.as_ptr()) }
+    }
+    /// A symbol from the Windows icon font
     pub fn glyph(&self, s: &str, x: f32, y: f32, w: f32, h: f32, size: f32, argb: u32) {
         self.string(s, x, y, w, h, size, false, argb, true, StringAlignmentCenter, w!("Segoe Fluent Icons"));
     }
@@ -200,9 +287,13 @@ impl Canvas {
         let s = HSTRING::from(s);
         unsafe {
             let (mut fam, mut font, mut fmt, mut brush) = (std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
-            GdipCreateFontFamilyFromName(face, std::ptr::null_mut(), &mut fam);
+            // a font from someone else's style may not be installed here
+            if GdipCreateFontFamilyFromName(face, std::ptr::null_mut(), &mut fam) != Ok {
+                let icons = face.to_string().is_ok_and(|f| f.contains("Icons"));
+                GdipCreateFontFamilyFromName(if icons { w!("Segoe MDL2 Assets") } else { w!("Segoe UI") }, std::ptr::null_mut(), &mut fam);
+            }
             GdipCreateFont(fam, size, if bold { 1 } else { 0 }, UnitPixel, &mut font);
-            GdipCreateStringFormat(0x1000, 0, &mut fmt); // bez zawijania
+            GdipCreateStringFormat(0x1000, 0, &mut fmt); // no wrapping
             GdipSetStringFormatAlign(fmt, align);
             GdipSetStringFormatLineAlign(fmt, StringAlignmentCenter);
             GdipSetStringFormatTrimming(fmt, StringTrimmingEllipsisCharacter);
@@ -224,7 +315,7 @@ impl Canvas {
     pub fn show(&self, hwnd: HWND, x: i32, y: i32) {
         self.show_in(hwnd, x, y, None);
     }
-    /// Jak wyżej, ale bez części wystającej poza `clip`, żeby chowający się dock nie wjechał na sąsiedni monitor
+    /// As above, but without the part outside `clip`, so that a hiding dock doesn't slide onto the next monitor
     pub fn show_in(&self, hwnd: HWND, x: i32, y: i32, clip: Option<RECT>) {
         let c = clip.unwrap_or(RECT { left: x, top: y, right: x + self.w, bottom: y + self.h });
         let from = POINT { x: (c.left - x).clamp(0, self.w - 1), y: (c.top - y).clamp(0, self.h - 1) };
@@ -239,9 +330,16 @@ impl Canvas {
         unsafe {
             GdipFlush(self.g, FlushIntentionSync);
             let _ = BitBlt(dc, 0, 0, self.w, self.h, Some(self.dc), 0, 0, SRCCOPY);
+            let hwnd = WindowFromDC(dc);
+            if !hwnd.is_invalid() {
+                SHOWN.with_borrow_mut(|v| {
+                    v.retain(|s| s.0 != hwnd && s.1 != self.dc);
+                    v.push((hwnd, self.dc, self.w, self.h));
+                });
+            }
         }
     }
-    /// Kopia ekranu od podanego punktu
+    /// A copy of the screen from the given point
     pub fn grab(&self, x: i32, y: i32) {
         unsafe {
             let dc = GetDC(None);
@@ -249,7 +347,7 @@ impl Canvas {
             ReleaseDC(None, dc);
             let _ = GdiFlush();
         }
-        // ekran nie ma przezroczystości, a GDI zostawia ją pustą
+        // the screen has no transparency, and GDI leaves that channel empty
         self.pixels().iter_mut().for_each(|p| *p |= 0xff000000);
     }
     #[allow(clippy::mut_from_ref)]
@@ -265,7 +363,7 @@ impl Canvas {
             std::slice::from_raw_parts(self.bits, (self.w * self.h * 4) as usize).to_vec()
         }
     }
-    /// Przyciemniona kopia
+    /// A darkened copy
     pub fn dimmed(&self) -> Canvas {
         let c = Canvas::new(self.w, self.h);
         for (d, p) in c.pixels().iter_mut().zip(self.pixels().iter()) {
@@ -273,7 +371,7 @@ impl Canvas {
         }
         c
     }
-    /// Powiększa n x n pikseli innej bitmapy bez wygładzania
+    /// Enlarges n x n pixels of another bitmap without smoothing
     pub fn zoom(&self, o: &Canvas, sx: i32, sy: i32, n: i32, cell: i32, x: i32, y: i32) {
         unsafe { GdipFlush(self.g, FlushIntentionSync) };
         let px = self.pixels();
@@ -286,7 +384,7 @@ impl Canvas {
     pub fn blit_part(&self, dc: HDC, r: RECT) {
         unsafe { let _ = BitBlt(dc, r.left, r.top, r.right - r.left, r.bottom - r.top, Some(self.dc), r.left, r.top, SRCCOPY); }
     }
-    /// Obraz z pliku w lewym górnym rogu (tylko do testów narzędzi)
+    /// An image from a file in the top left corner (only for testing the tools)
     pub fn load(&self, path: &str) {
         unsafe {
             let mut i = std::ptr::null_mut();
@@ -304,8 +402,21 @@ impl Canvas {
         unsafe { GdipSaveImageToFile(self.image as _, &HSTRING::from(path), &PNG, std::ptr::null()) };
     }
 }
+/// The last picture of a window. Windows sometimes asks for painting during another operation, while the window's state
+/// is busy; skipping that paint would leave the window white.
+pub fn blit_last(hwnd: HWND, dc: HDC) {
+    SHOWN.with_borrow(|v| {
+        if let Some(&(_, from, w, h)) = v.iter().find(|s| s.0 == hwnd) {
+            unsafe { let _ = BitBlt(dc, 0, 0, w, h, Some(from), 0, 0, SRCCOPY); }
+        }
+    });
+}
+
+thread_local!(static SHOWN: std::cell::RefCell<Vec<(HWND, HDC, i32, i32)>> = const { std::cell::RefCell::new(vec![]) });
+
 impl Drop for Canvas {
     fn drop(&mut self) {
+        let _ = SHOWN.try_with(|v| v.borrow_mut().retain(|s| s.1 != self.dc));
         unsafe {
             GdipDeleteGraphics(self.g);
             GdipDisposeImage(self.image as _);

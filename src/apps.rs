@@ -1,4 +1,4 @@
-//! Przypięte programy, otwarte okna i ich ikony.
+//! Pinned apps, open windows and their icons.
 use std::path::Path;
 use windows::core::{Interface, BOOL, HSTRING, PWSTR};
 use windows::Win32::Foundation::*;
@@ -13,17 +13,17 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 pub struct Win {
     pub hwnd: isize,
     pub title: String,
-    /// ścieżka .exe albo "shell:AppsFolder\<id>"; to samo służy do uruchomienia i pobrania ikony
+    /// an .exe path or "shell:AppsFolder\<id>"; used both to launch the app and to get its icon
     pub app: String,
 }
 
-/// Program z docka: `launch` uruchamiamy, `target` porównujemy z otwartymi oknami.
+/// An app on the dock: `launch` is what we run, `target` is what we compare with open windows.
 #[derive(Clone, Debug)]
 pub struct Pin {
     pub name: String,
     pub launch: String,
     pub target: String,
-    /// programy w grupie; puste = zwykła ikona
+    /// apps in the group; empty = a normal icon
     pub parts: Vec<Pin>,
 }
 
@@ -33,16 +33,82 @@ impl Pin {
     }
 }
 
-/// Grupa to jeden wpis na liście przypiętych: „@grupa|nazwa|program|program”. Znaku | nie ma w ścieżkach.
+/// A group is one entry in the pinned list: "@grupa|name|app|app". Paths never contain |.
 const GROUP: &str = "@grupa|";
 
-/// (nazwa, programy) grupy
+/// Other entries of the pinned list: a custom button, a line and a gap; the part after | tells them apart
+pub const BUTTON: &str = "@button|";
+pub const LINE: &str = "@line|";
+pub const SPACE: &str = "@space|";
+/// the place of open apps that aren't pinned
+pub const OPEN: &str = "@open";
+
+/// The clock, widgets, the recycle bin... They are on the dock because of their own switch; the pinned list may only give them a place.
+pub fn builtin(p: &str) -> bool {
+    p.starts_with('@') && ![GROUP, BUTTON, LINE, SPACE].iter().any(|s| p.starts_with(s))
+}
+
+/// Everything on the dock from the left. `front` and `back` are the built-in elements that are on, in their usual order;
+/// those without a place in the pinned list go to the start and to the end.
+pub fn order(pinned: &[String], front: &[String], back: &[String]) -> Vec<String> {
+    let mut v: Vec<String> = vec![];
+    for p in pinned {
+        if !v.contains(p) && (!builtin(p) || p == OPEN || front.contains(p) || back.contains(p)) {
+            v.push(p.clone());
+        }
+    }
+    let new: Vec<String> = front.iter().filter(|p| !v.contains(p)).cloned().collect();
+    let n = new.len();
+    v.splice(0..0, new);
+    if !v.iter().any(|p| p == OPEN) {
+        let at = v.iter().rposition(|p| !builtin(p)).map_or(n, |i| i + 1);
+        v.insert(at, OPEN.into());
+    }
+    for p in back {
+        if !v.contains(p) {
+            v.push(p.clone());
+        }
+    }
+    v
+}
+
+/// The pinned list that gives this order. Built-in elements are written only when they left their usual places.
+pub fn stored(new: &[String], old: &[String], front: &[String], back: &[String]) -> Vec<String> {
+    let short: Vec<String> = new.iter().filter(|p| !builtin(p)).cloned().collect();
+    let mut v = if order(&short, front, back) == new { short } else { new.to_vec() };
+    // an element that is off now keeps its place for later
+    for (i, p) in old.iter().enumerate().filter(|(_, p)| builtin(p) && *p != OPEN && !new.contains(p)) {
+        let at = old[..i].iter().rev().find_map(|o| v.iter().position(|n| n == o)).map_or(0, |i| i + 1);
+        v.insert(at, p.clone());
+    }
+    v
+}
+
+/// A new entry like "@line|3"
+pub fn fresh(kind: &str, list: &[String]) -> String {
+    (1..).map(|i| format!("{kind}{i}")).find(|p| !list.contains(p)).unwrap()
+}
+
+/// Splits `"C:\\a b.exe" --x` into the program and its arguments
+pub fn command(s: &str) -> (String, String) {
+    if let Some((p, a)) = s.strip_prefix('"').and_then(|r| r.split_once('"')) {
+        return (p.into(), a.trim().into());
+    }
+    if !Path::new(s).exists() {
+        if let Some(i) = s.to_lowercase().find(".exe ") {
+            return (s[..i + 4].into(), s[i + 5..].trim().into());
+        }
+    }
+    (s.into(), String::new())
+}
+
+/// (name, apps) of a group
 pub fn members(p: &str) -> Option<(&str, Vec<&str>)> {
     let mut v = p.strip_prefix(GROUP)?.split('|');
     Some((v.next()?, v.filter(|m| !m.is_empty() && !m.starts_with('@')).collect()))
 }
 
-/// Łączy programy; grupy na liście rozpływają się w nowej
+/// Joins apps; groups in the list dissolve into the new one
 pub fn group(name: &str, list: &[String]) -> String {
     let name: String = name.chars().filter(|c| !c.is_control() && *c != '|').take(30).collect();
     let mut all: Vec<&str> = vec![];
@@ -63,15 +129,35 @@ fn file_name(p: &str) -> String {
 pub fn stem(p: &str) -> String {
     Path::new(p).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
 }
-/// Ta sama ścieżka albo ta sama nazwa pliku (programy aktualizowane zmieniają folder).
+/// The same path or the same file name (apps that update themselves change folders).
 pub fn same_app(a: &str, b: &str) -> bool {
     !a.is_empty() && (a.eq_ignore_ascii_case(b) || (!a.starts_with("shell:") && !b.starts_with("shell:") && file_name(a) == file_name(b)))
 }
 
-/// Nazwa pokazywana na docku; skróty i programy ze Sklepu mają w powłoce lepszą niż plik.
+/// Name shown on the dock; for shortcuts and Store apps the shell knows a better one than the file name.
 pub fn name(p: &str) -> String {
     if let Some((n, _)) = members(p) {
         return n.into();
+    }
+    if p.starts_with('@') {
+        return crate::lang::tr(match p {
+            "@docko" => "Docko",
+            "@start" => "Windows",
+            OPEN => "Otwarte programy",
+            "@layout" => "Układ okien",
+            "@timer" => "Minutnik",
+            "@bin" => "Kosz",
+            "@tray" => "Ikony obok zegara",
+            "@clock" => "Zegar",
+            "@music" => "Muzyka",
+            "@volume" => "Głośność",
+            "@event" => "Najbliższe wydarzenie",
+            "@weather" => "Pogoda",
+            _ if p.starts_with(BUTTON) => "Własny przycisk",
+            _ if p.starts_with(LINE) => "Linia",
+            _ if p.starts_with(SPACE) => "Odstęp",
+            _ => return p.split_once('|').and_then(|p| crate::widgets::load(p.1)).map_or(String::new(), |w| crate::lang::tr(&w.name).into()),
+        }).into();
     }
     if !p.starts_with("shell:") && !p.to_lowercase().ends_with(".lnk") {
         return stem(p);
@@ -88,7 +174,7 @@ pub fn name(p: &str) -> String {
     }
 }
 
-/// (cel, argumenty) skrótu .lnk
+/// (target, arguments) of a .lnk shortcut
 fn shortcut(p: &str) -> Option<(String, String)> {
     unsafe {
         let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
@@ -104,6 +190,9 @@ pub fn pin(p: &str) -> Pin {
     if let Some((n, m)) = members(p) {
         return Pin { name: n.into(), launch: p.into(), target: String::new(), parts: m.into_iter().map(pin).collect() };
     }
+    if p.starts_with('@') {
+        return Pin { name: name(p), launch: p.into(), target: String::new(), parts: vec![] };
+    }
     if Path::new(p).is_dir() {
         let n = Path::new(p).file_name().map_or(p.to_string(), |n| n.to_string_lossy().into_owned());
         return Pin { name: n, launch: p.into(), target: String::new(), parts: vec![] };
@@ -112,7 +201,7 @@ pub fn pin(p: &str) -> Pin {
     if p.to_lowercase().ends_with(".lnk") {
         let (t, args) = shortcut(p).unwrap_or_default();
         target = match args.split_once("--processStart ") {
-            // np. Discord: Update.exe --processStart Discord.exe
+            // e.g. Discord: Update.exe --processStart Discord.exe
             Some((_, a)) => a.split_whitespace().next().unwrap_or("").trim_matches('"').to_string(),
             None if t.is_empty() && ["file explorer", "eksplorator plików"].contains(&stem(p).to_lowercase().as_str()) => "explorer.exe".into(),
             None => t,
@@ -121,7 +210,7 @@ pub fn pin(p: &str) -> Pin {
     Pin { name: name(p), launch: p.into(), target, parts: vec![] }
 }
 
-/// Programy przypięte teraz do paska Windows (tylko odczyt).
+/// Apps currently pinned to the Windows taskbar (read only).
 pub fn taskbar_pins() -> Vec<String> {
     let dir = Path::new(&std::env::var_os("APPDATA").unwrap_or_default()).join(r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
     let mut v: Vec<String> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path().to_string_lossy().into_owned()).filter(|p| p.to_lowercase().ends_with(".lnk")).collect();
@@ -139,7 +228,7 @@ unsafe fn window_app_id(h: HWND) -> Option<String> {
 unsafe fn app_of(h: HWND) -> Option<String> {
     let mut pid = 0;
     GetWindowThreadProcessId(h, Some(&mut pid));
-    // własny panel ustawień nie jest programem na docku
+    // our own settings window is not an app on the dock
     if pid == GetCurrentProcessId() {
         return None;
     }
@@ -163,7 +252,7 @@ unsafe extern "system" fn collect(h: HWND, l: LPARAM) -> BOOL {
     true.into()
 }
 
-/// Okna, które pokazałby pasek zadań.
+/// Windows that the taskbar would show.
 pub fn windows(cache: &[Win]) -> Vec<Win> {
     let mut all: Vec<HWND> = vec![];
     unsafe {
@@ -191,13 +280,13 @@ pub fn windows(cache: &[Win]) -> Vec<Win> {
                 Some(Win { hwnd, title: wide(&t), app })
             })
             .collect();
-        // stała kolejność, niezależna od tego, które okno jest na wierzchu
+        // a fixed order that doesn't depend on which window is in front
         out.sort_by_key(|w| w.hwnd);
         out
     }
 }
 
-/// Najnowsze pliki folderu, bez ukrytych
+/// Newest files in a folder, without hidden ones
 pub fn listing(dir: &str, n: usize) -> Vec<(String, String)> {
     use std::os::windows::fs::MetadataExt;
     let mut v: Vec<_> = std::fs::read_dir(dir)
@@ -212,26 +301,32 @@ pub fn listing(dir: &str, n: usize) -> Vec<(String, String)> {
 
 pub const BIN: &str = "::{645FF040-5081-101B-9F08-00AA002F954E}";
 
-/// Liczba rzeczy w koszu na wszystkich dyskach
+/// Number of items in the recycle bin across all drives
 pub fn bin_count() -> i64 {
     let mut i = SHQUERYRBINFO { cbSize: size_of::<SHQUERYRBINFO>() as u32, ..Default::default() };
     unsafe { let _ = SHQueryRecycleBinW(None, &mut i); }
     i.i64NumItems
 }
 
-/// Ikona jako piksele BGRA (premultiplied) o boku `size`.
+/// An image chosen by the user, or the icon of a program
+pub fn picture(source: &str, size: i32) -> Option<(i32, i32, Vec<u8>)> {
+    let ext = Path::new(source).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    if ["png", "jpg", "jpeg", "bmp", "gif"].contains(&ext.as_str()) { crate::draw::picture(source, size, size, false) } else { icon(source, size) }
+}
+
+/// Icon as BGRA pixels (premultiplied), `size` on each side.
 pub fn icon(source: &str, size: i32) -> Option<(i32, i32, Vec<u8>)> {
     let i = shell_image(source, size, SIIGBF_ICONONLY)?;
-    // stare programy nie mają dużej ikony; Windows wstawia wtedy małą w ramkę, więc lepiej powiększyć małą
+    // old apps have no large icon; Windows then puts the small one in a frame, so enlarging the small one looks better
     if size > 48 && framed(&i) { shell_image(source, 48, SIIGBF_ICONONLY) } else { Some(i) }
 }
 
-/// Czy to mała ikona w ramce od Windows: cienka, półprzezroczysta linia wzdłuż czterech krawędzi, a za nią pusto
+/// Is this a small icon framed by Windows: a thin, half-transparent line along all four edges with nothing behind it
 fn framed((w, h, px): &(i32, i32, Vec<u8>)) -> bool {
     let (w, h) = (*w as usize, *h as usize);
     let alpha = |x: usize, y: usize| px[(y * w + x) * 4 + 3];
     let line = |a: u8| (0x18..0x80).contains(&a);
-    // przy małych rozmiarach sama ikona może dotykać ramki, więc wystarczy, że gdzieś za linią jest pusto
+    // at small sizes the icon itself may touch the frame, so one empty spot behind the line is enough
     (w / 4..w * 3 / 4).all(|x| line(alpha(x, 0)) && line(alpha(x, h - 1))) && (h / 4..h * 3 / 4).all(|y| line(alpha(0, y)) && line(alpha(w - 1, y)))
         && (w / 4..w * 3 / 4).any(|x| alpha(x, 3) == 0 || alpha(x, h - 4) == 0) && (h / 4..h * 3 / 4).any(|y| alpha(3, y) == 0 || alpha(w - 4, y) == 0)
 }
@@ -267,6 +362,38 @@ fn shell_image(source: &str, size: i32, kind: SIIGBF) -> Option<(i32, i32, Vec<u
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn v(s: &str) -> Vec<String> {
+        s.split_whitespace().map(String::from).collect()
+    }
+
+    #[test]
+    fn every_element_has_a_place() {
+        let (f, b) = (v("@docko @start"), v("@bin @widget|cpu @clock"));
+        let usual = v("@docko @start a b @open @bin @widget|cpu @clock");
+        assert_eq!(order(&v("a b"), &f, &b), usual);
+        assert_eq!(order(&[], &f, &b), v("@docko @start @open @bin @widget|cpu @clock"));
+        assert_eq!(stored(&usual, &v("a b"), &f, &b), v("a b"));
+        // the clock at the start, the bin between apps
+        let own = v("@clock @docko @start a @bin @line|1 b @open @widget|cpu");
+        let list = stored(&own, &v("a b"), &f, &b);
+        assert_eq!(order(&list, &f, &b), own);
+        // switched off: it disappears from the dock, and its place waits
+        assert_eq!(order(&list, &f, &v("@widget|cpu @clock")), v("@clock @docko @start a @line|1 b @open @widget|cpu"));
+        let moved = stored(&v("@clock @docko @start @line|1 a b @open @widget|cpu"), &list, &f, &v("@widget|cpu @clock"));
+        assert_eq!(moved, v("@clock @docko @start @line|1 a @bin b @open @widget|cpu"));
+        // a new one goes to the end
+        assert!(order(&list, &f, &v("@bin @timer @widget|cpu @clock")).ends_with(&v("@widget|cpu @timer")));
+        assert_eq!((fresh(LINE, &v("@line|1 @line|3")), builtin("@grupa|x|a"), builtin("@bin")), ("@line|2".into(), false, true));
+    }
+
+    #[test]
+    fn commands_with_arguments() {
+        assert_eq!(command("\"C:\\a b\\x.exe\" -n 1"), ("C:\\a b\\x.exe".into(), "-n 1".into()));
+        assert_eq!(command("C:\\a b\\X.EXE /k"), ("C:\\a b\\X.EXE".into(), "/k".into()));
+        assert_eq!(command("https://example.com/a.exe"), ("https://example.com/a.exe".into(), String::new()));
+    }
+
     #[test]
     fn matching() {
         assert!(same_app(r"C:\a\app-1\Discord.exe", "discord.exe"));
@@ -293,7 +420,7 @@ mod group_tests {
         let v = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let g = group(" Ser|wery ", &v(&["C:\\putty.exe", "C:\\termius.exe"]));
         assert_eq!(members(&g), Some(("Serwery", vec!["C:\\putty.exe", "C:\\termius.exe"])));
-        // grupa dołączona do grupy rozpływa się, powtórzenia znikają
+        // a group added to a group dissolves, duplicates disappear
         let big = group("Praca", &[g.clone(), "C:\\winscp.exe".into(), "C:\\putty.exe".into()]);
         assert_eq!(members(&big).unwrap().1, ["C:\\putty.exe", "C:\\termius.exe", "C:\\winscp.exe"]);
         let p = pin(&big);

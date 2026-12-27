@@ -1,3 +1,3 @@
-# Adres opisu najnowszej wersji, wbudowywany w program. Zmienna środowiskowa o tej nazwie ma pierwszeństwo.
+# Address of the file describing the newest version, built into the program. An environment variable with this name takes priority.
 [env]
-DOCKO_AKTUALIZACJE = "https://github.com/facior/docko/releases/latest/download/wersja.toml"
+DOCKO_UPDATES = "https://github.com/facior/docko/releases/latest/download/wersja.toml"

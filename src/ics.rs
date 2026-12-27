@@ -1,17 +1,17 @@
-//! Czytanie plików iCalendar i rozwijanie wydarzeń cyklicznych.
+//! Reading iCalendar files and expanding recurring events.
 
 use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
 use chrono_tz::Tz;
 use std::collections::HashSet;
 
-/// Data z pliku .ics: cały dzień albo godzina w konkretnej strefie.
+/// A date from an .ics file: a whole day or a time in a specific zone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum When {
     Day(NaiveDate),
     At(NaiveDateTime, Tz),
 }
 
-/// Czas ścienny -> chwila; godzina "zjedzona" przez zmianę czasu przesuwa się o godzinę.
+/// Wall time -> instant; an hour skipped by a clock change moves by one hour.
 pub fn resolve(n: NaiveDateTime, tz: Tz) -> DateTime<Tz> {
     tz.from_local_datetime(&n)
         .earliest()
@@ -60,7 +60,7 @@ pub fn unfold(s: &str) -> String {
     s.replace("\r\n", "\n").replace('\r', "\n").replace("\n ", "").replace("\n\t", "")
 }
 
-/// "NAZWA;PARAMETRY:wartość" z poszanowaniem cudzysłowów w parametrach
+/// "NAME;PARAMETERS:value", respecting quotes in the parameters
 pub fn split_prop(line: &str) -> Option<(&str, &str, &str)> {
     let mut quoted = false;
     let colon = line.char_indices().find_map(|(i, c)| {
@@ -90,7 +90,7 @@ pub fn unescape(s: &str) -> String {
     out
 }
 
-/// Outlook zapisuje strefy nazwami Windows zamiast nazwami IANA
+/// Outlook writes time zones with Windows names instead of IANA names
 const WINDOWS_ZONES: [(&str, &str); 42] = [
     ("Central European Standard Time", "Europe/Warsaw"), ("Central Europe Standard Time", "Europe/Budapest"), ("W. Europe Standard Time", "Europe/Berlin"), ("Romance Standard Time", "Europe/Paris"),
     ("GMT Standard Time", "Europe/London"), ("Greenwich Standard Time", "Atlantic/Reykjavik"), ("UTC", "Etc/UTC"), ("E. Europe Standard Time", "Europe/Chisinau"),
@@ -127,7 +127,7 @@ pub fn parse_when(params: &str, value: &str, local: Tz) -> Option<When> {
     Some(When::At(n, tz))
 }
 
-/// "-P1DT15H" -> sekundy
+/// "-P1DT15H" -> seconds
 pub fn parse_duration(v: &str) -> Option<i64> {
     let v = v.trim();
     let (sign, body) = match v.strip_prefix('-') {
@@ -156,7 +156,7 @@ pub fn parse_duration(v: &str) -> Option<i64> {
     Some(sign * total)
 }
 
-/// Bloki VEVENT z rozwiniętego tekstu, każdy zakończony "END:VEVENT\n".
+/// VEVENT blocks from unfolded text, each one ending with "END:VEVENT\n".
 pub fn vevent_blocks(text: &str) -> Vec<&str> {
     let mut out = vec![];
     let mut from = 0;
@@ -173,7 +173,7 @@ pub fn vevent_blocks(text: &str) -> Vec<&str> {
     out
 }
 
-/// Właściwości wydarzenia bez sekcji VALARM, która ma własne opisy i daty
+/// Event properties without the VALARM section, which has its own descriptions and dates
 fn props(block: &str) -> Vec<&str> {
     let (mut out, mut inside) = (vec![], false);
     for l in block.lines() {
@@ -229,12 +229,12 @@ fn parse_event(block: &str, local: Tz) -> Option<VEvent> {
     Some(e)
 }
 
-/// Wszystkie wydarzenia z tekstu .ics (łącznie z odwołanymi wystąpieniami serii).
+/// All events from .ics text (including cancelled occurrences of a series).
 pub fn parse(text: &str, local: Tz) -> Vec<VEvent> {
     vevent_blocks(&unfold(text)).into_iter().filter_map(|b| parse_event(b, local)).collect()
 }
 
-/// Pojedyncze wystąpienie wydarzenia.
+/// A single occurrence of an event.
 #[derive(Clone, Debug)]
 pub struct Occurrence<'a> {
     pub event: &'a VEvent,
@@ -247,7 +247,7 @@ fn rr(n: NaiveDateTime) -> Dt {
     rrule::Tz::UTC.from_utc_datetime(&n)
 }
 
-/// Terminy serii liczone na czasie ściennym strefy wydarzenia, więc zmiana czasu nie przesuwa godzin.
+/// Dates of a series are computed in the wall time of the event's zone, so clock changes don't move the hours.
 fn rule_dates(e: &VEvent, rule: &str, local: Tz, from: DateTime<Tz>, to: DateTime<Tz>) -> Option<Vec<NaiveDateTime>> {
     let tz = match e.start {
         When::Day(_) => local,
@@ -276,7 +276,7 @@ fn rule_dates(e: &VEvent, rule: &str, local: Tz, from: DateTime<Tz>, to: DateTim
     Some(set.after(after).before(before).all(5000).dates.iter().map(|d| d.naive_utc()).collect())
 }
 
-/// Wystąpienia nachodzące na przedział [from, to).
+/// Occurrences that overlap the range [from, to).
 pub fn expand<'a>(events: &'a [VEvent], local: Tz, from: DateTime<Tz>, to: DateTime<Tz>) -> Vec<Occurrence<'a>> {
     let overridden: HashSet<(&str, DateTime<Utc>)> = events
         .iter()
@@ -288,7 +288,7 @@ pub fn expand<'a>(events: &'a [VEvent], local: Tz, from: DateTime<Tz>, to: DateT
         let days = e.end.naive() - e.start.naive();
         let mut add = |w: When| {
             let start = w.instant(local);
-            // całodniowe liczone w dniach, bo doba przy zmianie czasu ma 23 lub 25 h
+            // all-day events are counted in days, because a day with a clock change has 23 or 25 h
             let end = if w.is_day() { w.with_naive(w.naive() + days).instant(local) } else { start + length };
             let end = end.max(start);
             if end.max(start + Duration::seconds(1)) > from && start < to {

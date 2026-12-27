@@ -1,4 +1,4 @@
-//! Zapamiętany układ okien: które programy, na którym monitorze i gdzie. Jeden na profil, tylko na tym komputerze.
+//! The remembered window layout: which apps, on which monitor and where. One per profile, only on this computer.
 use crate::apps::{same_app, Win};
 use crate::{monitors, widgets, work_area, zones};
 use serde::{Deserialize, Serialize};
@@ -11,38 +11,40 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 #[serde(deny_unknown_fields)]
 pub struct Place {
     pub program: String,
-    /// 0 = główny
+    /// 0 = main
     pub monitor: usize,
-    /// części obszaru roboczego: lewo, góra, prawo, dół
-    #[serde(rename = "area", alias = "miejsce")]
-    pub miejsce: [f64; 4],
-    #[serde(rename = "maximized", alias = "cale")]
-    pub cale: bool,
+    /// parts of the work area: left, top, right, bottom
+    #[serde(alias = "miejsce")]
+    pub area: [f64; 4],
+    #[serde(alias = "cale")]
+    pub maximized: bool,
 }
 
 #[derive(Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct File {
-    #[serde(rename = "window", alias = "okno")]
-    okno: Vec<Place>,
+    #[serde(alias = "okno")]
+    window: Vec<Place>,
 }
 
 fn path(profile: &str) -> PathBuf {
-    // „_” nie wyjdzie z żadnej nazwy profilu
-    let name = if profile.is_empty() { "_bez-profilu".into() } else { widgets::slug(profile) };
-    widgets::folder("uklady").join(format!("{name}.toml"))
+    widgets::per_profile("layouts", profile)
+}
+
+pub fn valid(text: &str) -> bool {
+    toml::from_str::<File>(text).is_ok()
 }
 
 pub fn load(profile: &str) -> Vec<Place> {
     let f: File = std::fs::read_to_string(path(profile)).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or_default();
-    f.okno.into_iter().take(40).filter(|p| p.miejsce.iter().all(|v| v.is_finite())).collect()
+    f.window.into_iter().take(40).filter(|p| p.area.iter().all(|v| v.is_finite())).collect()
 }
 
 pub fn forget(profile: &str) {
     let _ = std::fs::remove_file(path(profile));
 }
 
-/// Obszary robocze: główny monitor, potem pozostałe
+/// Work areas: the main monitor, then the others
 fn areas() -> Vec<(HMONITOR, RECT)> {
     let main = unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) };
     std::iter::once((main, work_area())).chain(monitors().into_iter().map(|m| {
@@ -73,55 +75,55 @@ fn read(windows: &[Win]) -> Vec<Place> {
             if IsIconic(h).as_bool() {
                 return None;
             }
-            let cale = IsZoomed(h).as_bool();
+            let maximized = IsZoomed(h).as_bool();
             let m = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
             let monitor = areas.iter().position(|a| a.0 == m)?;
             let mut r = RECT::default();
-            if cale {
+            if maximized {
                 let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
                 GetWindowPlacement(h, &mut p).ok()?;
                 r = p.rcNormalPosition;
             } else if DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut _ as _, size_of::<RECT>() as u32).is_err() {
                 GetWindowRect(h, &mut r).ok()?;
             }
-            Some(Place { program: w.app.clone(), monitor, miejsce: part(r, areas[monitor].1), cale })
+            Some(Place { program: w.app.clone(), monitor, area: part(r, areas[monitor].1), maximized })
         })
         .collect()
 }
 
-/// Zapamiętuje widoczne okna; zminimalizowane pomija
+/// Remembers visible windows; skips minimized ones
 pub fn save(profile: &str, windows: &[Win]) -> Result<usize, String> {
-    let okno = read(windows);
-    if okno.is_empty() {
+    let window = read(windows);
+    if window.is_empty() {
         return Err("Nie ma okien do zapamiętania".into());
     }
-    let n = okno.len();
+    let n = window.len();
     let err = |e: std::io::Error| format!("Nie udało się zapisać: {e}");
-    std::fs::create_dir_all(widgets::folder("uklady")).map_err(err)?;
-    let text = toml::to_string(&File { okno }).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(widgets::folder("layouts")).map_err(err)?;
+    let text = toml::to_string(&File { window }).map_err(|e| e.to_string())?;
     std::fs::write(path(profile), text).map_err(err)?;
     Ok(n)
 }
 
 struct Slot {
     place: Place,
-    /// (okno, ile sekund już jest)
+    /// (window, how many seconds it has been there)
     window: Option<(isize, u8)>,
     done: bool,
     failed: bool,
 }
 
-/// Trwające rozstawianie. Programy startują różnie długo, więc dock dogląda go co sekundę.
+/// Arranging in progress. Apps take different times to start, so the dock looks after it every second.
 pub struct Job {
     slots: Vec<Slot>,
     launched: bool,
     ticks: u32,
 }
 
-/// Dopasowuje otwarte okna; zwraca też programy, które trzeba uruchomić
+/// Matches open windows; also returns the apps that have to be launched
 pub fn plan(list: Vec<Place>, windows: &[Win]) -> (Job, Vec<String>) {
     let mut j = Job { slots: list.into_iter().map(|place| Slot { place, window: None, done: false, failed: false }).collect(), launched: false, ticks: 0 };
-    // otwarte już okna nie muszą czekać
+    // windows that are already open don't have to wait
     j.fill(windows, 2);
     let run: Vec<String> = j.slots.iter().filter(|s| s.window.is_none()).map(|s| s.place.program.clone()).collect();
     j.launched = !run.is_empty();
@@ -131,7 +133,7 @@ pub fn plan(list: Vec<Place>, windows: &[Win]) -> (Job, Vec<String>) {
 impl Job {
     fn fill(&mut self, windows: &[Win], age: u8) {
         for i in 0..self.slots.len() {
-            // okno powitalne programu znika, a prawdziwe pojawia się po nim
+            // an app's splash window disappears and the real one shows up after it
             if self.slots[i].window.is_some_and(|w| !windows.iter().any(|o| o.hwnd == w.0)) {
                 (self.slots[i].window, self.slots[i].done) = (None, false);
             }
@@ -142,7 +144,7 @@ impl Job {
         }
     }
 
-    /// Jeden krok; Some((rozstawione, nieudane)) = koniec
+    /// One step; Some((arranged, failed)) = the end
     pub fn step(&mut self, windows: &[Win]) -> Option<(usize, usize)> {
         self.ticks += 1;
         self.fill(windows, 0);
@@ -154,11 +156,11 @@ impl Job {
             if *age < 3 || unsafe { IsHungAppWindow(h) }.as_bool() {
                 continue;
             }
-            // odłączony monitor: okno trafia na główny
+            // a disconnected monitor: the window goes to the main one
             let a = areas.get(s.place.monitor).unwrap_or(&areas[0]).1;
-            // okna programów uruchomionych jako administrator Windows nie pozwala ruszać
-            s.failed = !zones::place(h, rect(s.place.miejsce, a));
-            if s.place.cale && !s.failed {
+            // Windows doesn't allow moving windows of apps run as administrator
+            s.failed = !zones::place(h, rect(s.place.area, a));
+            if s.place.maximized && !s.failed {
                 unsafe { let _ = ShowWindow(h, SW_MAXIMIZE); }
             }
             s.done = true;
@@ -176,7 +178,7 @@ mod tests {
     #[test]
     fn polish_layout_still_loads() {
         let f: File = toml::from_str("[[okno]]\nprogram = 'a.exe'\nmonitor = 1\nmiejsce = [0.0, 0.0, 0.5, 1.0]\ncale = true").unwrap();
-        assert!(f.okno[0].cale && f.okno[0].miejsce[2] == 0.5);
+        assert!(f.window[0].maximized && f.window[0].area[2] == 0.5);
         let t = toml::to_string(&f).unwrap();
         assert!(t.contains("[[window]]") && t.contains("area = ") && t.contains("maximized = true"), "{t}");
     }
@@ -189,17 +191,17 @@ mod tests {
 
     #[test]
     fn matches_open_windows_and_lists_missing() {
-        let p = |a: &str| Place { program: a.into(), monitor: 0, miejsce: [0.0, 0.0, 0.5, 1.0], cale: false };
+        let p = |a: &str| Place { program: a.into(), monitor: 0, area: [0.0, 0.0, 0.5, 1.0], maximized: false };
         let (mut j, run) = plan(vec![p("C:\\a.exe"), p("C:\\a.exe"), p("C:\\b.exe")], &[win(1, "C:\\a.exe"), win(2, "D:\\a.exe")]);
         assert_eq!(run, ["C:\\b.exe"]);
         assert_eq!(j.slots.iter().map(|s| s.window.map(|w| w.0)).collect::<Vec<_>>(), [Some(1), Some(2), None]);
-        // okno powitalne zastąpione właściwym
+        // the splash window was replaced by the real one
         j.fill(&[win(1, "C:\\a.exe"), win(2, "C:\\a.exe"), win(3, "C:\\b.exe")], 0);
         j.fill(&[win(1, "C:\\a.exe"), win(2, "C:\\a.exe"), win(4, "C:\\b.exe")], 0);
         assert_eq!(j.slots[2].window, Some((4, 0)));
     }
 
-    /// Prawdziwe okno: zapamiętane, przesunięte i odstawione dokładnie na miejsce
+    /// A real window: remembered, moved and put back exactly in its place
     #[test]
     fn window_returns_to_its_place() {
         unsafe {

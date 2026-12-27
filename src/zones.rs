@@ -1,5 +1,5 @@
-//! Strefy: okno przeciągane z klawiszem Shift wskakuje w wybraną część ekranu.
-//! Windows sam zgłasza początek i koniec przeciągania, więc poza nim nic tu nie działa.
+//! Zones: a window dragged with the Shift key snaps into the chosen part of the screen.
+//! Windows itself reports when dragging starts and ends, so nothing runs here outside of it.
 use crate::config::{color, Config};
 use crate::draw::Canvas;
 use std::cell::RefCell;
@@ -12,7 +12,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 type Part = (f32, f32, f32, f32);
 const T: f32 = 1.0 / 3.0;
-/// (nazwa w pliku, strefy jako części ekranu: x, y, szerokość, wysokość)
+/// (name in the file, zones as parts of the screen: x, y, width, height)
 pub const LAYOUTS: [(&str, &[Part]); 5] = [
     ("halves", &[(0.0, 0.0, 0.5, 1.0), (0.5, 0.0, 0.5, 1.0)]),
     ("columns", &[(0.0, 0.0, T, 1.0), (T, 0.0, T, 1.0), (2.0 * T, 0.0, T, 1.0)]),
@@ -38,7 +38,7 @@ thread_local! {
     static DRAG: RefCell<Option<Drag>> = const { RefCell::new(None) };
 }
 
-/// Włącza albo wyłącza nasłuch przeciągania okien
+/// Starts or stops listening for dragged windows
 pub fn watch(on: bool) {
     HOOK.with(|h| {
         let mut h = h.borrow_mut();
@@ -55,7 +55,7 @@ pub fn watch(on: bool) {
     });
 }
 
-/// Strefy na danym obszarze, z odstępem między nimi. Na pionowym monitorze układ jest obrócony.
+/// Zones in the given area, with a gap between them. On a vertical monitor the layout is rotated.
 pub fn rects(layout: &str, a: RECT, gap: i32) -> Vec<RECT> {
     let parts = LAYOUTS.iter().find(|l| l.0 == layout).unwrap_or(&LAYOUTS[0]).1;
     let (w, h) = ((a.right - a.left - gap) as f32, (a.bottom - a.top - gap) as f32);
@@ -71,7 +71,7 @@ pub fn rects(layout: &str, a: RECT, gap: i32) -> Vec<RECT> {
         .collect()
 }
 
-/// Strefa pod kursorem; w odstępie między strefami najbliższa
+/// The zone under the cursor; in a gap between zones, the nearest one
 fn at(zones: &[RECT], p: POINT) -> Option<usize> {
     let far = |r: &RECT| (r.left - p.x).max(p.x - r.right).max(0) + (r.top - p.y).max(p.y - r.bottom).max(0);
     (0..zones.len()).min_by_key(|i| far(&zones[*i]))
@@ -104,7 +104,7 @@ unsafe extern "system" fn moved(_: HWINEVENTHOOK, event: u32, h: HWND, object: i
     }
 }
 
-/// Wołane co chwilę, ale tylko w czasie przeciągania
+/// Called every moment, but only while dragging
 pub fn tick(cfg: &Config) {
     DRAG.with(|x| {
         if let Some(d) = x.borrow_mut().as_mut() {
@@ -117,10 +117,10 @@ impl Drag {
     fn tick(&mut self, cfg: &Config) {
         unsafe {
             let r = window_rect(self.window);
-            // zmiana rozmiaru zgłasza się tak samo jak przesuwanie; zmaksymalizowane okno zmniejsza się samo
+            // resizing is reported the same way as moving; a maximized window shrinks on its own
             let resized = !self.zoomed && (r.right - r.left != self.from.right - self.from.left || r.bottom - r.top != self.from.bottom - self.from.top);
             let still = r.left == self.from.left && r.top == self.from.top;
-            // okno wjeżdżające na monitor z inną skalą też zmienia rozmiar, ale wtedy strefy są już widoczne
+            // a window entering a monitor with a different scale also changes size, but the zones are already visible then
             if GetAsyncKeyState(VK_SHIFT.0 as i32) >= 0 || (self.overlay.is_none() && (resized || still)) {
                 self.active = None;
                 if let Some((o, _)) = self.overlay.take() {
@@ -147,7 +147,7 @@ impl Drag {
             let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
             let _ = GetMonitorInfoW(m, &mut i);
             (self.monitor, self.area, self.active) = (m, i.rcWork, None);
-            self.zones = rects(&cfg.narzedzia.uklad_stref, self.area, (8.0 * crate::scale(m)) as i32);
+            self.zones = rects(&cfg.tools.zone_layout, self.area, (8.0 * crate::scale(m)) as i32);
             if let Some((o, _)) = self.overlay.take() {
                 let _ = DestroyWindow(o);
             }
@@ -167,29 +167,29 @@ impl Drag {
     }
 }
 
-/// Wybrana strefa różni się nie tylko kolorem, ale też grubszą ramką
+/// The chosen zone differs not only in color but also in a thicker frame
 fn draw(c: &Canvas, zones: &[RECT], a: RECT, active: Option<usize>, cfg: &Config) {
     for (i, z) in zones.iter().enumerate() {
         let (x, y, w, h) = ((z.left - a.left) as f32, (z.top - a.top) as f32, (z.right - z.left) as f32, (z.bottom - z.top) as f32);
         let on = active == Some(i);
-        c.fill(x, y, w, h, 12.0, if on { color(&cfg.akcent, 120) } else { color(&cfg.tlo, 130) });
+        c.fill(x, y, w, h, 12.0, if on { color(&cfg.accent, 120) } else { color(&cfg.background, 130) });
         let t = if on { 4.0 } else { 1.5 };
-        c.outline(x + t / 2.0, y + t / 2.0, w - t, h - t, 12.0, if on { color(&cfg.akcent, 255) } else { color(&cfg.tekst, 130) }, t);
+        c.outline(x + t / 2.0, y + t / 2.0, w - t, h - t, 12.0, if on { color(&cfg.accent, 255) } else { color(&cfg.text, 130) }, t);
     }
 }
 
-/// false = Windows nie pozwolił ruszyć okna
+/// false = Windows didn't allow moving the window
 pub fn place(h: HWND, z: RECT) -> bool {
     unsafe {
         if IsZoomed(h).as_bool() {
             let _ = ShowWindow(h, SW_RESTORE);
         }
         let set = |r: RECT| SetWindowPos(h, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
-        // najpierw samo przejście na właściwy monitor, bo inna skala zmienia rozmiar okna
+        // first just the move to the right monitor, because a different scale changes the window's size
         if set(z).is_err() {
             return false;
         }
-        // okna mają niewidoczną ramkę, więc bez poprawki zostałaby szpara
+        // windows have an invisible frame, so without a correction a gap would remain
         let (r, mut seen) = (window_rect(h), RECT::default());
         if DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut seen as *mut _ as _, size_of::<RECT>() as u32).is_err() {
             seen = r;
@@ -217,12 +217,12 @@ mod tests {
                 }
             }
         }
-        // pionowy monitor: połowy jedna nad drugą
+        // vertical monitor: the halves are one above the other
         let z = rects("halves", RECT { left: 0, top: 0, right: 1000, bottom: 2000 }, 0);
         assert_eq!((z[0].right, z[0].bottom, z[1].top), (1000, 1000, 1000));
     }
 
-    /// Prawdziwe okno trafia dokładnie w strefę, licząc widoczne krawędzie
+    /// A real window lands exactly in the zone, counting its visible edges
     #[test]
     fn window_lands_in_the_zone() {
         unsafe {

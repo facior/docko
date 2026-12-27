@@ -1,9 +1,49 @@
-# Lista zmian: pokazują ją Patch notes, okno aktualizacji i strona wydania. Najnowsza wersja na górze.
-# pl i en muszą mieć tyle samo punktów.
+# Patch notes: shown in the app, in the update window and on the release page. Newest version first.
+# pl and en must have the same number of points.
 
-[[wersja]]
-numer = "0.3.3"
-data = "2026-12-26"
+[[version]]
+number = "0.4.0"
+date = "2026-12-27"
+pl = [
+  "Galeria stylów od innych na karcie Szablony",
+  "Cofanie stylu, także kilka kroków wstecz",
+  "Publikowanie własnego stylu prosto z Docko",
+  "Kopia ustawień w jednym pliku i jej przywracanie",
+  "Własne ikony, nazwy i działanie myszy dla każdego elementu docka",
+  "Dowolna kolejność na docku, razem z zegarem i widżetami, oraz własne linie i odstępy",
+  "Własne przyciski: strony, programy z parametrami, skróty klawiszy albo kilka rzeczy naraz",
+  "Tło docka: gradient, własny obraz, cień, rozmycie i kolory z tapety",
+  "Czcionka, rozmiar tekstu, format zegara i daty, znaki otwartych programów i szybkość ruchu",
+  "Widżety z wykresem, dodatkowymi liniami, własnym rozmiarem i kolorem oraz danymi o sieci",
+  "Do trzech dodatkowych docków przy innych krawędziach",
+  "Własne tłumaczenia z pliku, który może napisać każdy",
+  "Program instaluje się w Program Files, a ustawienia są osobno w folderze użytkownika; stare przenoszą się same",
+  "Nowe okna instalacji, z wyborem języka, i odinstalowywania",
+  "Przycisk otwierający folder z ustawieniami, widżetami i szablonami",
+  "Angielskie nazwy plików i folderów; stare zmieniają się same",
+]
+en = [
+  "Gallery with styles from others on the Themes tab",
+  "Undo a style, several steps back if needed",
+  "Publish your own style right from Docko",
+  "Save all settings to one backup file and restore them",
+  "Own icon, name and mouse actions for every element of the dock",
+  "Any order on the dock, including the clock and widgets, with your own lines and gaps",
+  "Custom buttons: websites, apps with options, keyboard shortcuts, or several things at once",
+  "Dock background: gradient, own picture, shadow, blur and colors from the wallpaper",
+  "Font, text size, clock and date format, marks of open apps and speed of motion",
+  "Widgets with a chart, more lines, own size and color, and network data",
+  "Up to three additional docks at other edges",
+  "Translations from a file that anyone can write",
+  "Docko installs to Program Files and keeps settings separately in your user folder; old ones move by themselves",
+  "New windows for installing, with a language choice, and uninstalling",
+  "A button that opens the folder with settings, widgets and themes",
+  "English names of files and folders; old ones change by themselves",
+]
+
+[[version]]
+number = "0.3.3"
+date = "2026-12-26"
 pl = [
   "Patch notes w menu ustawień, razem ze zmianami sprzed pierwszego wydania",
   "Aktualizacje sprawdzasz pod numerem wersji, a codzienne sprawdzanie włączasz w Ustawieniach",
@@ -15,9 +55,9 @@ en = [
   "Settings and theme files use English names; older files with Polish names still load",
 ]
 
-[[wersja]]
-numer = "0.3.2"
-data = "2026-12-26"
+[[version]]
+number = "0.3.2"
+date = "2026-12-26"
 pl = [
   "Wersja, stan aktualizacji i link do GitHuba na dole menu ustawień",
   "Zgłaszanie pomysłów na GitHubie prosto z Docko",
@@ -27,9 +67,9 @@ en = [
   "Suggest ideas on GitHub right from Docko",
 ]
 
-[[wersja]]
-numer = "0.3.1"
-data = "2026-12-26"
+[[version]]
+number = "0.3.1"
+date = "2026-12-26"
 pl = [
   "Lista zmian w Ustawienia → Co nowego; po aktualizacji otwiera się sama",
   "Okno aktualizacji mówi, co się zmieniło, zanim ją zainstalujesz",
@@ -39,9 +79,9 @@ en = [
   "The update window tells you what changed before you install",
 ]
 
-[[wersja]]
-numer = "0.3.0"
-data = "2026-12-26"
+[[version]]
+number = "0.3.0"
+date = "2026-12-26"
 pl = [
   "Historia schowka pod Ctrl+Alt+V",
   "Liczniki na ikonach",
@@ -67,10 +107,10 @@ en = [
   "Welcome screen on first run",
 ]
 
-# przed pierwszym wydaniem na GitHubie
-[[wersja]]
-numer = "0.1.0"
-data = "2026-12-26"
+# before the first release on GitHub
+[[version]]
+number = "0.1.0"
+date = "2026-12-26"
 pl = [
   "Dock zamiast paska Windows i panel ustawień z podglądem",
   "Cztery style: Wyspa, Przy krawędzi, Szkło i macOS z górnym paskiem",

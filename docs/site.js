@@ -41,8 +41,8 @@ function icon(d) {
 }
 
 function draw(screen, s, scale, width, height) {
-  const l = s.look, side = l.edge !== "bottom";
-  const clock = l.clock ? 62 : 0;
+  const l = s.look, more = l.style ?? {}, text = (more.text_size ?? 100) / 100, side = l.edge !== "bottom";
+  const clock = l.clock ? 62 * text + (more.seconds ? 24 : 0) + (more.hours_12 ? 24 : 0) + ({ full: 90, numbers: 30, iso: 30 }[more.date_format] ?? 0) : 0;
   const total = TILES.length * (l.icon_size + l.spacing) + clock + 2 * l.padding;
   const k = Math.min(scale, ((side ? height : width) - 20) / total);
   const px = (v) => `${v * k}px`;
@@ -52,6 +52,13 @@ function draw(screen, s, scale, width, height) {
     padding: px(l.padding), gap: px(l.spacing), flexDirection: side ? "column" : "row", borderColor: l.border, color: l.text,
     backgroundColor: l.background + Math.round(l.opacity * 2.55).toString(16).padStart(2, "0"), borderRadius: px(Math.min(l.corner_radius, thick / 2)),
   });
+  if (more.background_2) {
+    const alpha = Math.round(l.opacity * 2.55).toString(16).padStart(2, "0");
+    b.background = `linear-gradient(${more.gradient ? "to right" : "to bottom"}, ${l.background}${alpha}, ${more.background_2}${alpha})`;
+  }
+  if (more.shadow) b.boxShadow = `0 ${px(4)} ${px(14)} rgb(0 0 0 / .45)`;
+  if (more.blur) b.backdropFilter = "blur(12px)";
+  if (more.font) b.fontFamily = `"${more.font}", "Segoe UI", sans-serif`;
   const gap = `${Math.min(l.edge_distance * k, height / 4)}px`;
   if (side) Object.assign(b, { [l.edge === "left" ? "left" : "right"]: gap, top: "50%", transform: "translateY(-50%)" });
   else {
@@ -63,19 +70,19 @@ function draw(screen, s, scale, width, height) {
     const t = el("span", "tile");
     t.append(icon(d));
     Object.assign(t.style, { width: px(l.icon_size), height: px(l.icon_size), backgroundColor: c, transformOrigin: side ? (l.edge === "left" ? "left" : "right") : "bottom" });
-    if (i === 1 && l.open_windows) {
+    if (i === 1 && l.open_windows && more.mark !== "none") {
       const m = el("i");
-      const long = px(l.icon_size * .4), thin = `${Math.max(2, 3 * k)}px`, off = `${-Math.max(3, 6 * k)}px`;
-      Object.assign(m.style, { backgroundColor: l.accent }, side ? { width: thin, height: long, top: "30%", [l.edge === "left" ? "left" : "right"]: off } : { width: long, height: thin, left: "30%", bottom: off });
+      const dot = more.mark === "dot", thin = `${Math.max(2, (dot ? 5 : 3) * k)}px`, long = dot ? thin : px(l.icon_size * (more.mark === "bar" ? .8 : .4)), start = dot ? `calc(50% - ${thin} / 2)` : more.mark === "bar" ? "10%" : "30%", off = `${-Math.max(3, 6 * k)}px`;
+      Object.assign(m.style, { backgroundColor: more.mark_color ?? l.accent }, side ? { width: thin, height: long, top: start, [l.edge === "left" ? "left" : "right"]: off } : { width: long, height: thin, left: start, bottom: off });
       t.append(m);
     }
     bar.append(t);
   });
   if (l.clock) {
-    const c = el("span", "clock", "12:30");
-    c.style.fontSize = px(16);
-    c.style[side ? "height" : "width"] = px(50);
-    if (l.date) c.append(el("small", "", "Mon 14"));
+    const c = el("span", "clock", `${more.hours_12 ? "2" : "14"}:30${more.seconds ? ":05" : ""}${more.hours_12 ? " PM" : ""}`);
+    c.style.fontSize = px((side && clock > 80 ? 11 : 16) * text);
+    c.style[side ? "height" : "width"] = px(side ? 50 : clock - 12);
+    if (l.date) c.append(el("small", "", side ? "Mon 14" : { full: "Monday, 14 July", numbers: "14/07/2025", iso: "2025-07-14" }[more.date_format] ?? "Mon 14"));
     bar.append(c);
   }
   screen.replaceChildren(bar);

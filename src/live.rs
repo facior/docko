@@ -1,4 +1,4 @@
-//! Dane na żywo dla wbudowanych widżetów: muzyka, głośność, pogoda. Nic tu nie działa, dopóki widżet jest wyłączony.
+//! Live data for the built-in widgets: music, volume, weather. Nothing runs here while a widget is off.
 use crate::fetch;
 use crate::lang::tr;
 use crate::widgets::{folder, Live};
@@ -18,7 +18,7 @@ pub struct Track {
 }
 
 static TRACK: Mutex<Option<Track>> = Mutex::new(None);
-/// 1 = odtwórz lub wstrzymaj, 2 = następny; wykonuje to wątek, który zna pokazywany odtwarzacz
+/// 1 = play or pause, 2 = next; done by the thread that knows the player being shown
 static COMMAND: AtomicU8 = AtomicU8::new(0);
 static MUSIC: AtomicBool = AtomicBool::new(false);
 
@@ -29,13 +29,13 @@ fn read_track(m: &GlobalSystemMediaTransportControlsSessionManager) -> windows::
     Ok(Track { title: p.Title()?.to_string(), artist: p.Artist()?.to_string(), playing })
 }
 
-/// Ten sam odtwarzacz, którego tytuł widać na docku
+/// The same player whose title is on the dock
 fn control(m: &GlobalSystemMediaTransportControlsSessionManager, next: bool) -> windows::core::Result<bool> {
     let s = m.GetCurrentSession()?;
     if next { s.TrySkipNextAsync()? } else { s.TryTogglePlayPauseAsync()? }.get()
 }
 
-/// Odczyt w osobnym wątku, bo odtwarzacz potrafi długo nie odpowiadać
+/// Read on a separate thread, because a player may take long to answer
 pub fn watch_music(on: bool) {
     if !on {
         MUSIC.store(false, Ordering::Relaxed);
@@ -70,7 +70,7 @@ pub fn track() -> Option<Track> {
     TRACK.lock().unwrap().clone()
 }
 
-/// Bieżące wyjście dźwięku; użytkownik może je zmienić, więc pytamy za każdym razem
+/// The current sound output; the user can change it, so we ask every time
 fn endpoint() -> windows::core::Result<IAudioEndpointVolume> {
     unsafe {
         let e: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
@@ -78,7 +78,7 @@ fn endpoint() -> windows::core::Result<IAudioEndpointVolume> {
     }
 }
 
-/// (procent, wyciszony)
+/// (percent, muted)
 pub fn volume() -> Option<(u32, bool)> {
     let v = endpoint().ok()?;
     unsafe { Some(((v.GetMasterVolumeLevelScalar().ok()? * 100.0).round() as u32, v.GetMute().ok()?.as_bool())) }
@@ -96,7 +96,7 @@ pub fn change_volume(steps: i32) {
     }
 }
 
-/// Kliknięcie widżetu; `next` = trafiono w strzałkę „następny”
+/// A click on a widget; `next` = the "next" arrow was hit
 pub fn click(k: Live, next: bool) {
     match k {
         Live::Music => COMMAND.store(if next { 2 } else { 1 }, Ordering::Relaxed),
@@ -119,7 +119,7 @@ struct Weather {
 }
 thread_local!(static WEATHER: RefCell<Weather> = RefCell::new(Weather::default()));
 
-/// (temperatura, opis, ikona). `ask` = ten proces może pobierać; robi to co 30 minut osobny, krótki proces.
+/// (temperature, description, icon). `ask` = this process may download; a separate short process does it every 30 minutes.
 pub fn weather(city: &str, ask: bool) -> (String, String, String) {
     WEATHER.with(|w| {
         let mut w = w.borrow_mut();
@@ -140,7 +140,7 @@ pub fn weather(city: &str, ask: bool) -> (String, String, String) {
 }
 
 fn read_weather(city: &str) -> (String, String, String) {
-    let t = std::fs::read_to_string(folder("pogoda.txt")).unwrap_or_default();
+    let t = std::fs::read_to_string(folder("weather.txt")).unwrap_or_default();
     let p: Vec<&str> = t.trim_end().split('\t').collect();
     match p[..] {
         [c, name, temp, code] if c == city => {
@@ -152,7 +152,7 @@ fn read_weather(city: &str) -> (String, String, String) {
     }
 }
 
-/// Kody pogody WMO
+/// WMO weather codes
 fn describe(code: i32) -> (&'static str, &'static str) {
     match code {
         0 => ("bezchmurnie", "E706"),
@@ -167,7 +167,7 @@ fn describe(code: i32) -> (&'static str, &'static str) {
     }
 }
 
-/// Wartość prostego pola z odpowiedzi JSON
+/// The value of a simple field from a JSON answer
 fn json<'a>(t: &'a str, key: &str) -> Option<&'a str> {
     let r = &t[t.find(&format!("\"{key}\":"))? + key.len() + 3..];
     let r = r.trim_start();
@@ -179,22 +179,22 @@ fn json<'a>(t: &'a str, key: &str) -> Option<&'a str> {
 
 fn fetch_weather(city: &str) -> Result<String, String> {
     let q: String = city.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
-    // wyszukiwanie po polsku zna obie pisownie (Warszawa i Warsaw), po angielsku tylko jedną
+    // searching in Polish knows both spellings (Warszawa and Warsaw), in English only one
     let t = fetch::get(&format!("https://geocoding-api.open-meteo.com/v1/search?name={q}&count=1&language=pl&format=json"))?;
     let none = || "nie znam tego miasta".to_string();
     let (lat, lon): (f64, f64) = (json(&t, "latitude").and_then(|v| v.parse().ok()).ok_or_else(none)?, json(&t, "longitude").and_then(|v| v.parse().ok()).ok_or_else(none)?);
     let t = fetch::get(&format!("https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current=temperature_2m,weather_code"))?;
-    // pole "current_units" ma te same nazwy, więc szukamy za "current"
+    // the "current_units" field has the same names, so we search after "current"
     let now = t.split("\"current\":").nth(1).ok_or("brak danych")?;
     let temp: f64 = json(now, "temperature_2m").and_then(|v| v.parse().ok()).ok_or("brak danych")?;
     let code: i32 = json(now, "weather_code").and_then(|v| v.parse().ok()).ok_or("brak danych")?;
     Ok(format!("{city}\t{}\t{code}", temp.round() as i64))
 }
 
-/// Cały przebieg procesu `--pogoda miasto`
+/// The whole run of the `--pogoda city` process
 pub fn run_weather(city: &str) {
     let line = fetch_weather(city).unwrap_or_else(|_| "brak danych o pogodzie".into());
-    let _ = std::fs::write(folder("pogoda.txt"), format!("{city}\t{line}\n"));
+    let _ = std::fs::write(folder("weather.txt"), format!("{city}\t{line}\n"));
 }
 
 #[cfg(test)]

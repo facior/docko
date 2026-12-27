@@ -1,4 +1,4 @@
-//! Górny pasek w stylu macOS: nazwa programu, widżety, wyszukiwanie, szybkie ustawienia i zegar.
+//! A macOS-style top bar: app name, widgets, search, quick settings and the clock.
 use crate::config::{color, Config};
 use crate::draw::Canvas;
 use crate::widgets::{self, Live, Shown};
@@ -41,11 +41,11 @@ pub struct View<'a> {
     pub scale: f32,
     pub hidden: bool,
     pub test: bool,
-    /// zajmuje miejsce na ekranie, żeby okna kończyły się pod paskiem
+    /// takes up space on the screen, so that windows end below the bar
     pub reserve: bool,
-    /// cały monitor, na którym jest pasek
+    /// the whole monitor that the bar is on
     pub area: RECT,
-    /// górna krawędź miejsca dla okien na tym monitorze
+    /// top edge of the space for windows on this monitor
     pub top: i32,
 }
 
@@ -66,9 +66,9 @@ fn data(hwnd: HWND) -> APPBARDATA {
     APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: hwnd, uCallbackMessage: WM_APP + 1, uEdge: ABE_TOP, ..Default::default() }
 }
 
-/// true = pasek został narysowany od nowa
+/// true = the bar was drawn again
 pub fn sync(v: &View) -> bool {
-    if !v.cfg.gorny_pasek {
+    if !v.cfg.top_bar {
         close();
         return false;
     }
@@ -100,7 +100,7 @@ pub fn snapshot(path: &str) {
     with(|b| b.canvas.save_png(&format!("{path}-pasek.png")));
 }
 
-/// Pasek na podglądzie w panelu
+/// The bar in the preview in the settings window
 pub fn preview(c: &Canvas, x: f32, y: f32, w: f32, h: f32) {
     with(|b| c.canvas(&b.canvas, x, y, w / b.canvas.w as f32, (x, y, w, h)));
 }
@@ -109,7 +109,7 @@ impl Bar {
     fn update(&mut self, v: &View) -> bool {
         let s = v.scale;
         let (sw, h) = (v.area.right - v.area.left, (HEIGHT * s).round() as i32);
-        // Eksplorator zapomina o rezerwacji po ponownym uruchomieniu
+        // Explorer forgets the reservation after it restarts
         if v.reserve && (!self.reserved || v.top < v.area.top + h) {
             unsafe {
                 let mut d = data(self.hwnd);
@@ -124,7 +124,7 @@ impl Bar {
         }
         let cfg = v.cfg;
         let shown: Vec<String> = v.widgets.iter().map(Shown::key).collect();
-        let key = format!("{} {} {} {} {} {} {sw} {s} {} {:?} {:?}", cfg.tlo, cfg.krycie, cfg.obwodka, cfg.akcent, cfg.tekst, v.clock, v.hidden, (&v.program, v.test), (&self.hover, shown, v.area.left, v.area.top));
+        let key = format!("{:?} {} {} {} {} {} {} {sw} {s} {} {:?} {:?}", cfg.style, cfg.background, cfg.opacity, cfg.border, cfg.accent, cfg.text, v.clock, v.hidden, (&v.program, v.test), (&self.hover, shown, v.area.left, v.area.top));
         if key == self.key {
             return false;
         }
@@ -133,15 +133,16 @@ impl Bar {
             self.canvas = Canvas::new(sw, h);
         }
         let c = &self.canvas;
+        c.font(&cfg.style);
         let (w, h) = (sw as f32, h as f32);
-        let (ink, accent) = (color(&cfg.tekst, 255), color(&cfg.akcent, 255));
+        let (ink, accent) = (color(&cfg.text, 255), color(&cfg.accent, 255));
         c.clear();
-        c.fill(-2.0, -2.0, w + 4.0, h + 2.0, 0.0, color(&cfg.tlo, (cfg.krycie * 255 / 100).max(2)));
-        c.fill(0.0, h - 1.0, w, 1.0, 0.0, color(&cfg.obwodka, 120));
+        c.fill(-2.0, -2.0, w + 4.0, h + 2.0, 0.0, color(&cfg.background, (cfg.opacity * 255 / 100).max(2)));
+        c.fill(0.0, h - 1.0, w, 1.0, 0.0, color(&cfg.border, 120));
         let mut areas = vec![];
         let mut area = |x: f32, aw: f32, act: Act| {
             if self.hover.as_ref() == Some(&act) {
-                c.fill(x, 3.0 * s, aw, h - 7.0 * s, 6.0 * s, color(&cfg.tekst, 38));
+                c.fill(x, 3.0 * s, aw, h - 7.0 * s, 6.0 * s, color(&cfg.text, 38));
             }
             areas.push((x, aw, act));
         };
@@ -171,14 +172,14 @@ impl Bar {
             let iw = if glyph.is_empty() { 0.0 } else { 20.0 * s };
             let ww = (measure(&text, false) + iw + 14.0 * s).min(260.0 * s);
             x -= ww + 2.0 * s;
-            // widżety nie wchodzą na nazwę programu
+            // widgets don't run into the app name
             if x < w * 0.4 {
                 break;
             }
             if let Some(k) = i.live {
                 area(x, ww, Act::Live(k));
-            } else if widgets::safe_link(&i.widget.klik) {
-                area(x, ww, Act::Link(i.widget.klik.clone()));
+            } else if widgets::safe_link(&i.widget.link) {
+                area(x, ww, Act::Link(i.widget.link.clone()));
             }
             if iw > 0.0 {
                 c.glyph(&glyph, x + 5.0 * s, 0.0, 20.0 * s, h, 13.0 * s, accent);
@@ -203,7 +204,7 @@ impl Bar {
     }
 }
 
-/// Skrót klawiszowy systemu, np. Win+S
+/// A system hotkey, e.g. Win+S
 pub fn keys(v: &[VIRTUAL_KEY]) {
     let key = |k: &VIRTUAL_KEY, up: bool| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: *k, dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() }, ..Default::default() } } };
     let all: Vec<INPUT> = v.iter().map(|k| key(k, false)).chain(v.iter().rev().map(|k| key(k, true))).collect();
@@ -257,7 +258,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             None => {}
         },
         WM_MOUSEWHEEL => {
-            // współrzędne ekranu
+            // screen coordinates
             let mut p = POINT { x: lp.0 as i16 as i32, y: 0 };
             let _ = ScreenToClient(hwnd, &mut p);
             if matches!(with(|b| b.hit(LPARAM(p.x as isize))).flatten(), Some(Act::Live(Live::Volume | Live::Music))) {

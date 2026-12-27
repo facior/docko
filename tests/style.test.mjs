@@ -21,6 +21,34 @@ test("foreign files are not trusted", () => {
   for (const l of ['tlo = "red;} body{"', 'tlo = "#12345"', "krycie = nan", "krycie = inf", 'fala = "x"', 'krawedz = "gora"']) refused(() => one(l));
 });
 
+test("additional look and widget options", () => {
+  const s = readStyles(`[[theme]]
+name = "A"
+[theme.look]
+[theme.look.style]
+font = "Con;so{l}as"
+text_size = 900
+mark = "dot"
+background_2 = "#AABBCC"
+blur = true
+seconds = false
+[[theme.widget]]
+name = "N"
+text = "{net_down}"
+more = ["{net_up}", "", "b", "c"]
+size = 500
+color = "red"
+chart = "net_down"`)[0];
+  assert.deepEqual(s.look.style, { font: "Consolas", text_size: 130, mark: "dot", background_2: "#aabbcc", blur: true });
+  const { more, size, color, chart } = s.widgets[0];
+  assert.deepEqual([more, size, color, chart], [["{net_up}", "b"], 160, undefined, "net_down"]);
+  assert.deepEqual(readStyles(writeStyle(s))[0], s);
+  assert.ok(!/style/.test(writeStyle({ name: "A", look: look({ style: { text_size: 100 } }), widgets: [] })));
+  for (const l of ['mark = "x"', "blur = 1", 'mark_color = "red"']) refused(() => readStyles(`[[theme]]\nname = "A"\n[theme.look]\n[theme.look.style]\n${l}`));
+  // paths and buttons from a hand-made file never come out
+  assert.ok(!/evil|image|icons/.test(writeStyle(readStyles('[[theme]]\nname = "A"\n[theme.look]\nbackground_image = "evil.png"\n[[theme.look.icons]]\nitem = "evil"')[0])));
+});
+
 test("broken or hostile text is refused", () => {
   for (const t of ["", "cokolwiek", "szablon = []", "[[szablon]]\nnazwa='a'", "x = [[[[[[1]]]]]]", "a = 'x", "[__proto__]\nx = 1\n[[szablon]]", "[szablon]\nnazwa = 'a'", "a = 1\na = 2"]) refused(() => readStyles(t));
   refused(() => readStyles("#".repeat(70000)));

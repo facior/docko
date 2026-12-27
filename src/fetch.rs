@@ -1,5 +1,5 @@
-//! Pobieranie kalendarzy: linki .ics (Google, Outlook, dowolne), CalDAV (iCloud, Nextcloud i inne) i pliki.
-//! Działa w osobnym procesie, więc parser i sieć nie zostają w pamięci docka.
+//! Downloading calendars: .ics links (Google, Outlook, any other), CalDAV (iCloud, Nextcloud and others) and files.
+//! Runs in a separate process, so the parser and networking don't stay in the dock's memory.
 use crate::events::{self, Account, Event, Kind, Status};
 use crate::ics;
 use chrono::{DateTime, Datelike, Duration, NaiveDate, Timelike, Utc};
@@ -22,7 +22,7 @@ struct Url {
 }
 
 impl Url {
-    /// Przyjmuje https:// i webcal://; zwykłe http tylko na tym komputerze (testy, własny serwer)
+    /// Accepts https:// and webcal://; plain http only on this computer (tests, your own server)
     fn parse(s: &str) -> Result<Self, String> {
         let s = s.trim();
         let (scheme, rest) = s.split_once("://").unwrap_or(("https", s));
@@ -56,13 +56,13 @@ impl Url {
         Ok(Self { path: path.replace(' ', "%20"), ..self.clone() })
     }
 
-    /// Hasło wolno wysłać tylko na ten sam serwer; iCloud ma ich wiele w jednej domenie
+    /// The password may only be sent to the same server; iCloud has many of them in one domain
     fn trusts(&self, o: &Self) -> bool {
         (self.https, &self.host, self.port) == (o.https, &o.host, o.port) || (o.https && self.host.ends_with(".icloud.com") && o.host.ends_with(".icloud.com"))
     }
 }
 
-/// Sprawdza sam adres, bez łączenia
+/// Checks only the address, without connecting
 pub fn check(address: &str) -> Result<(), String> {
     Url::parse(address).map(|_| ())
 }
@@ -98,10 +98,10 @@ fn once(method: &str, u: &Url, headers: &str, body: &[u8]) -> Result<(u16, Optio
         let _ = WinHttpSetTimeouts(s.0, 15_000, 15_000, 30_000, 30_000);
         let c = open(WinHttpConnect(s.0, &HSTRING::from(&u.host), u.port, 0))?;
         let r = open(WinHttpOpenRequest(c.0, &HSTRING::from(method), &HSTRING::from(&u.path), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), if u.https { WINHTTP_FLAG_SECURE } else { Default::default() }))?;
-        // bez ciasteczek, bez automatycznego logowania i przekierowań: o tym, dokąd idzie hasło, decyduje kod niżej
+        // no cookies, no automatic sign-in or redirects: the code below decides where the password goes
         let off = (WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_AUTHENTICATION).to_le_bytes();
         WinHttpSetOption(Some(r.0), WINHTTP_OPTION_DISABLE_FEATURE, Some(&off)).map_err(|e| e.message())?;
-        // tylko gzip: „deflate” niektórych serwerów Windows nie potrafi rozpakować
+        // gzip only: Windows can't unpack the "deflate" of some servers
         let _ = WinHttpSetOption(Some(r.0), WINHTTP_OPTION_DECOMPRESSION, Some(&1u32.to_le_bytes()));
         let h: Vec<u16> = headers.encode_utf16().collect();
         WinHttpSendRequest(r.0, (!h.is_empty()).then_some(&h[..]), (!body.is_empty()).then_some(body.as_ptr() as _), body.len() as u32, body.len() as u32, 0).map_err(offline)?;
@@ -130,7 +130,7 @@ fn once(method: &str, u: &Url, headers: &str, body: &[u8]) -> Result<(u16, Optio
     }
 }
 
-/// `login`: (adres, któremu ufamy, nagłówek Authorization)
+/// `login`: (an address we trust, the Authorization header)
 fn send(method: &str, url: Url, login: Option<(&Url, &str)>, headers: &str, body: &str) -> Result<Reply, String> {
     raw(method, url, login, headers, body).map(|r| Reply { status: r.status, body: String::from_utf8_lossy(&r.body).into_owned(), url: r.url })
 }
@@ -158,13 +158,13 @@ fn raw(method: &str, url: Url, login: Option<(&Url, &str)>, headers: &str, body:
     Err("Za dużo przekierowań".into())
 }
 
-/// Zwykłe pobranie strony, bez logowania
+/// A plain page download, without signing in
 pub fn get(address: &str) -> Result<String, String> {
     let r = send("GET", Url::parse(address)?, None, "", "")?;
     if r.status == 200 { Ok(r.body) } else { Err(format!("kod {}", r.status)) }
 }
 
-/// Plik bez zmian, np. nowa wersja programu
+/// A file as is, e.g. a new version of the program
 pub fn bytes(address: &str) -> Result<Vec<u8>, String> {
     let r = raw("GET", Url::parse(address)?, None, "", "")?;
     if r.status == 200 { Ok(r.body) } else { Err(format!("kod {}", r.status)) }
@@ -239,7 +239,7 @@ fn caldav(server: &str, user: &str, password: &str, from: DateTime<Utc>, to: Dat
             return Err(format!("Serwer nie oddał wydarzeń (kod {})", r.status));
         }
         let doc = Document::parse(&r.body).map_err(|_| "Niezrozumiała odpowiedź serwera")?;
-        // każdy zasób osobno: serie i ich wyjątki leżą razem w jednym pliku
+        // each resource separately: a series and its exceptions are kept in one file
         out.extend(doc.descendants().filter(|n| n.tag_name().name() == "calendar-data").filter_map(|n| n.text().map(String::from)));
     }
     Ok(out)
@@ -255,7 +255,7 @@ fn events_in(id: &str, texts: &[String], tz: Tz, from: DateTime<Tz>, to: DateTim
         let list = ics::parse(t, tz);
         for o in ics::expand(&list, tz, from, to) {
             let all_day = o.event.start.is_day();
-            // koniec o północy należy do poprzedniego dnia
+            // an end at midnight belongs to the previous day
             let last = day((o.end - Duration::seconds(1)).date_naive()).max(day(o.start.date_naive()));
             let min = |t: DateTime<Tz>| (t.hour() * 60 + t.minute()) as i32;
             let title = if o.event.title.is_empty() { "(bez nazwy)" } else { &o.event.title };
@@ -269,12 +269,12 @@ fn events_in(id: &str, texts: &[String], tz: Tz, from: DateTime<Tz>, to: DateTim
 
 fn fetch(a: &Account, tz: Tz, from: DateTime<Tz>, to: DateTime<Tz>) -> Result<Vec<Event>, String> {
     let secret = || events::secret(&a.id).ok_or("Brak zapisanego hasła. Podepnij jeszcze raz".to_string());
-    let texts = match a.rodzaj {
+    let texts = match a.kind {
         Kind::Google | Kind::Outlook | Kind::Link => vec![link(&secret()?)?],
-        Kind::Icloud => caldav(ICLOUD, &a.uzytkownik, &secret()?, from.to_utc(), to.to_utc())?,
-        Kind::Caldav => caldav(&a.serwer, &a.uzytkownik, &secret()?, from.to_utc(), to.to_utc())?,
-        Kind::Plik => {
-            let b = std::fs::read(&a.plik).map_err(|_| "Nie znaleziono pliku")?;
+        Kind::Icloud => caldav(ICLOUD, &a.user, &secret()?, from.to_utc(), to.to_utc())?,
+        Kind::Caldav => caldav(&a.server, &a.user, &secret()?, from.to_utc(), to.to_utc())?,
+        Kind::File => {
+            let b = std::fs::read(&a.file).map_err(|_| "Nie znaleziono pliku")?;
             let t = String::from_utf8_lossy(&b).into_owned();
             if !t.contains("BEGIN:VCALENDAR") {
                 return Err("To nie jest plik kalendarza .ics".into());
@@ -285,7 +285,7 @@ fn fetch(a: &Account, tz: Tz, from: DateTime<Tz>, to: DateTime<Tz>) -> Result<Ve
     Ok(events_in(&a.id, &texts, tz, from, to))
 }
 
-/// Cały przebieg procesu `--kalendarze`. Odrzucone hasło ponawiamy tylko na życzenie, żeby serwer nie zablokował konta.
+/// The whole run of the `--kalendarze` process. A rejected password is retried only on request, so the server doesn't lock the account.
 pub fn run(asked: bool) {
     let tz = iana_time_zone::get_timezone().ok().and_then(|t| t.parse().ok()).unwrap_or(Tz::Europe__Warsaw);
     let now = Utc::now().with_timezone(&tz);
@@ -306,7 +306,7 @@ pub fn run(asked: bool) {
             }
             Err(e) => {
                 status.push(Status { account: a.id.clone(), ok: false, text: e });
-                // bez internetu zostaje to, co było
+                // without internet the previous events stay
                 all.extend(old.iter().filter(|e| e.account == a.id).cloned());
             }
         }

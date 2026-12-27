@@ -1,4 +1,4 @@
-//! Przypomnienie przed wydarzeniem: małe okienko w prawym górnym rogu. Znika po kliknięciu albo po podanym czasie.
+//! A reminder before an event: a small window in the top right corner. It disappears on a click or after the given time.
 use crate::config::{color, Config};
 use crate::draw::Canvas;
 use std::cell::RefCell;
@@ -23,12 +23,12 @@ pub fn show(title: &str, when: &str, bar: &str, cfg: &Config, s: f32, ms: u32, t
     let (w, h) = (340.0, 78.0);
     let c = Canvas::new((w * s) as i32, (h * s) as i32);
     c.clear();
-    c.fill(0.0, 0.0, w * s, h * s, 14.0 * s, color(&cfg.tlo, 250));
-    c.outline(0.5, 0.5, w * s - 1.0, h * s - 1.0, 14.0 * s, color(&cfg.obwodka, 220), 1.0);
+    c.fill(0.0, 0.0, w * s, h * s, 14.0 * s, color(&cfg.background, 250));
+    c.outline(0.5, 0.5, w * s - 1.0, h * s - 1.0, 14.0 * s, color(&cfg.border, 220), 1.0);
     c.fill(16.0 * s, 18.0 * s, 4.0 * s, 42.0 * s, 2.0 * s, color(bar, 255));
-    c.label(title, 30.0 * s, 14.0 * s, (w - 76.0) * s, 26.0 * s, 15.0 * s, true, color(&cfg.tekst, 255));
-    c.label(when, 30.0 * s, 39.0 * s, (w - 76.0) * s, 22.0 * s, 13.0 * s, false, color(&cfg.tekst, 180));
-    c.glyph("\u{E711}", (w - 38.0) * s, 10.0 * s, 28.0 * s, 28.0 * s, 10.0 * s, color(&cfg.tekst, 160));
+    c.label(title, 30.0 * s, 14.0 * s, (w - 76.0) * s, 26.0 * s, 15.0 * s, true, color(&cfg.text, 255));
+    c.label(when, 30.0 * s, 39.0 * s, (w - 76.0) * s, 22.0 * s, 13.0 * s, false, color(&cfg.text, 180));
+    c.glyph("\u{E711}", (w - 38.0) * s, 10.0 * s, 28.0 * s, 28.0 * s, 10.0 * s, color(&cfg.text, 160));
     unsafe {
         let ex = WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
         let Ok(hwnd) = CreateWindowExW(ex, w!("DockInfo"), w!("Reminder"), WS_POPUP, 0, 0, 1, 1, None, None, None, None) else { return };

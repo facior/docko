@@ -113,6 +113,13 @@ const NUMBERS = {
 const COLORS = { background: "#1e2026", border: "#4a4e5a", accent: "#4ca0ff", text: "#ebeef5" };
 const CHOICES = { position: ["center", "left", "right"], edge: ["bottom", "left", "right"] };
 const FLAGS = { open_windows: true, docko_icon: true, windows_icon: true, top_bar: false, widgets_on_top_bar: false, wave: false, clock: true, date: true };
+// The optional [theme.look.style] table. Only values other than the usual ones are written, so older Docko versions still read simple styles.
+const EXTRA = {
+  choices: { date_format: ["", "full", "numbers", "iso"], mark: ["", "dot", "bar", "none"], speed: ["", "slow", "fast", "off"], gradient: ["", "across"] },
+  colors: ["mark_color", "background_2"],
+  flags: ["seconds", "hours_12", "bounce", "shadow", "blur"],
+};
+const CHARTS = ["cpu", "ram", "net_down", "net_up"];
 const PARTS = { name: 40, icon: 8, text: 120, caption: 120, bar: 10, link: 300 };
 
 // Docko up to 0.3.2 wrote Polish names. They are still read, but never written.
@@ -160,20 +167,57 @@ export function look(from = {}) {
     if (typeof v !== "boolean") fail(`"${k}" has to be true or false.`);
     out[k] = v;
   }
+  if (from.style !== undefined) {
+    const s = style(from.style);
+    if (Object.keys(s).length) out.style = s;
+  }
   return out;
 }
+
+function style(from) {
+  if (typeof from !== "object" || from === null || Array.isArray(from)) fail('"style" is damaged.');
+  const out = {};
+  const font = clean(from.font, 60).replace(/["'\\;{}<>]/g, "");
+  if (font) out.font = font;
+  const size = from.text_size ?? 100;
+  if (typeof size !== "number" || !Number.isFinite(size)) fail('"text_size" has to be a number.');
+  if (Math.round(size) !== 100) out.text_size = Math.min(130, Math.max(80, Math.round(size)));
+  for (const [k, all] of Object.entries(EXTRA.choices)) {
+    const v = from[k] ?? "";
+    if (!all.includes(v)) fail(`"${k}" has an unknown value.`);
+    if (v) out[k] = v;
+  }
+  for (const k of EXTRA.colors) {
+    const v = from[k] ?? "";
+    if (typeof v !== "string" || !/^(#[0-9a-f]{6})?$/i.test(v)) fail(`"${k}" has to be a color like #1e2026.`);
+    if (v) out[k] = v.toLowerCase();
+  }
+  for (const k of EXTRA.flags) {
+    const v = from[k] ?? false;
+    if (typeof v !== "boolean") fail(`"${k}" has to be true or false.`);
+    if (v) out[k] = v;
+  }
+  return out;
+}
+
+const words = (t) => t.replace(/\{(\w+)([:}])/g, (all, name, end) => (end === ":" ? (name === "dni_do" ? "{days_until:" : all) : `{${swap(OLD.data, name)}}`));
 
 function widget(w) {
   if (typeof w !== "object" || w === null) fail("A widget in this file is damaged.");
   w = modern(OLD.widget, w);
   const out = {};
   for (const [k, max] of Object.entries(PARTS)) out[k] = clean(w[k], max);
-  for (const k of ["text", "caption"]) out[k] = out[k].replace(/\{(\w+)([:}])/g, (all, name, end) => (end === ":" ? (name === "dni_do" ? "{days_until:" : all) : `{${swap(OLD.data, name)}}`));
+  for (const k of ["text", "caption"]) out[k] = words(out[k]);
   out.bar = swap(OLD.choice, out.bar);
   if (!out.name || !(out.text || out.caption)) fail("A widget in this file has no name or text.");
   if (!/^[0-9a-f]{0,8}$/i.test(out.icon)) out.icon = "";
   // nobody reviews styles by hand, so a shared widget may only open Windows settings, never a website
   if (!/^ms-settings:[\w:-]*$/i.test(out.link)) out.link = "";
+  const more = (Array.isArray(w.more) ? w.more : []).map((t) => words(clean(t, 120))).filter(Boolean).slice(0, 2);
+  if (more.length) out.more = more;
+  if (Number.isFinite(w.size) && w.size > 0 && Math.round(w.size) !== 100) out.size = Math.min(160, Math.max(70, Math.round(w.size)));
+  if (typeof w.color === "string" && /^#[0-9a-f]{6}$/i.test(w.color)) out.color = w.color.toLowerCase();
+  if (CHARTS.includes(w.chart)) out.chart = w.chart;
   return out;
 }
 
@@ -199,10 +243,10 @@ const REAL = new Set(["icon_size", "spacing", "padding", "corner_radius", "magni
 
 /** A file that Docko imports. Built from checked values, never copied from the original. */
 export function writeStyle(s) {
-  const put = ([k, v]) => `${k} = ${typeof v === "string" ? quote(v) : REAL.has(k) && Number.isInteger(v) ? v.toFixed(1) : v}`;
+  const put = ([k, v]) => `${k} = ${typeof v === "string" ? quote(v) : Array.isArray(v) ? `[${v.map(quote).join(", ")}]` : REAL.has(k) && Number.isInteger(v) ? v.toFixed(1) : v}`;
   return [
     "# Docko theme. In Docko: Settings > Themes > Import from file", "", "[[theme]]", `name = ${quote(s.name)}`, "", "[theme.look]",
-    ...Object.entries(s.look).map(put), ...s.widgets.flatMap((w) => ["", "[[theme.widget]]", ...Object.entries(w).filter(([, v]) => v).map(put)]), "",
+    ...Object.entries(s.look).filter(([k]) => k !== "style").map(put), ...(s.look.style ? ["", "[theme.look.style]", ...Object.entries(s.look.style).map(put)] : []), ...s.widgets.flatMap((w) => ["", "[[theme.widget]]", ...Object.entries(w).filter(([, v]) => v).map(put)]), "",
   ].join("\n");
 }
 

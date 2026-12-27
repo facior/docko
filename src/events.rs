@@ -1,5 +1,5 @@
-//! Podpięte kalendarze. Dock tylko czyta gotową listę wydarzeń; pobiera ją osobny, krótko żyjący proces (fetch.rs).
-//! Hasła i tajne linki leżą w Menedżerze poświadczeń Windows, lista wydarzeń jest zaszyfrowana kontem użytkownika.
+//! Connected calendars. The dock only reads a ready list of events; a separate short-lived process downloads it (fetch.rs).
+//! Passwords and secret links are kept in Windows Credential Manager, and the event list is encrypted with the user's account.
 use crate::widgets::folder;
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
@@ -20,44 +20,44 @@ pub enum Kind {
     Outlook,
     Caldav,
     Link,
-    #[serde(rename = "file", alias = "plik")]
-    Plik,
+    #[serde(alias = "plik")]
+    File,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct Account {
     pub id: String,
-    #[serde(rename = "kind", alias = "rodzaj")]
-    pub rodzaj: Kind,
-    #[serde(rename = "name", alias = "nazwa")]
-    pub nazwa: String,
-    #[serde(rename = "color", alias = "kolor")]
-    pub kolor: String,
+    #[serde(alias = "rodzaj")]
+    pub kind: Kind,
+    #[serde(alias = "nazwa")]
+    pub name: String,
+    #[serde(alias = "kolor")]
+    pub color: String,
     #[serde(default)]
-    #[serde(rename = "server", alias = "serwer")]
-    pub serwer: String,
+    #[serde(alias = "serwer")]
+    pub server: String,
     #[serde(default)]
-    #[serde(rename = "user", alias = "uzytkownik")]
-    pub uzytkownik: String,
+    #[serde(alias = "uzytkownik")]
+    pub user: String,
     #[serde(default)]
-    #[serde(rename = "file", alias = "plik")]
-    pub plik: String,
+    #[serde(alias = "plik")]
+    pub file: String,
 }
 
 #[derive(Default, Deserialize, Serialize)]
 struct Accounts {
     #[serde(default)]
-    #[serde(rename = "account", alias = "konto")]
-    konto: Vec<Account>,
+    #[serde(alias = "konto")]
+    account: Vec<Account>,
 }
 
-/// Dni liczone od 1970-01-01, minuty od północy; `from_min` = -1 oznacza cały dzień
+/// Days counted from 1970-01-01, minutes from midnight; `from_min` = -1 means an all-day event
 #[derive(Clone, Debug, PartialEq)]
 pub struct Event {
     pub account: String,
     pub day: i64,
     pub from_min: i32,
-    /// ostatni dzień, włącznie
+    /// the last day, inclusive
     pub last: i64,
     pub to_min: i32,
     pub title: String,
@@ -99,11 +99,11 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
 }
 
 fn dir() -> PathBuf {
-    folder("kalendarze")
+    folder("calendars")
 }
 
 pub fn accounts_on_disk() -> Vec<Account> {
-    std::fs::read_to_string(dir().join("konta.toml")).ok().and_then(|t| toml::from_str::<Accounts>(&t).ok()).unwrap_or_default().konto
+    std::fs::read_to_string(dir().join("accounts.toml")).ok().and_then(|t| toml::from_str::<Accounts>(&t).ok()).unwrap_or_default().account
 }
 
 fn write(name: &str, data: &[u8]) -> Result<(), String> {
@@ -112,10 +112,10 @@ fn write(name: &str, data: &[u8]) -> Result<(), String> {
 }
 
 fn save_accounts(v: &[Account]) -> Result<(), String> {
-    write("konta.toml", toml::to_string(&Accounts { konto: v.to_vec() }).map_err(|e| e.to_string())?.as_bytes())
+    write("accounts.toml", toml::to_string(&Accounts { account: v.to_vec() }).map_err(|e| e.to_string())?.as_bytes())
 }
 
-/// Szyfrowanie kluczem konta Windows: kopia pliku jest bezużyteczna na innym komputerze
+/// Encryption with the Windows account key: a copy of the file is useless on another computer
 fn crypt(data: &[u8], lock: bool) -> Option<Vec<u8>> {
     unsafe {
         let input = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as _ };
@@ -160,11 +160,11 @@ fn decode(t: &str) -> (Vec<Event>, Vec<Status>) {
 }
 
 pub fn read_cache() -> (Vec<Event>, Vec<Status>) {
-    std::fs::read(dir().join("wydarzenia.dat")).ok().and_then(|d| crypt(&d, false)).and_then(|d| String::from_utf8(d).ok()).map(|t| decode(&t)).unwrap_or_default()
+    std::fs::read(dir().join("events.dat")).ok().and_then(|d| crypt(&d, false)).and_then(|d| String::from_utf8(d).ok()).map(|t| decode(&t)).unwrap_or_default()
 }
 
 pub fn write_cache(events: &[Event], status: &[Status]) -> Result<(), String> {
-    write("wydarzenia.dat", &crypt(encode(events, status).as_bytes(), true).ok_or("Nie udało się zaszyfrować wydarzeń")?)
+    write("events.dat", &crypt(encode(events, status).as_bytes(), true).ok_or("Nie udało się zaszyfrować wydarzeń")?)
 }
 
 fn target(id: &str) -> HSTRING {
@@ -196,12 +196,12 @@ pub fn secret(id: &str) -> Option<String> {
     }
 }
 
-/// Dodaje kalendarz i od razu go pobiera. `secret` to hasło albo tajny link.
+/// Adds a calendar and downloads it right away. `secret` is a password or a secret link.
 pub fn connect(mut a: Account, secret: &str) -> Result<(), String> {
     a.id = format!("{:x}", SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis());
-    a.kolor = with(|s| COLORS.iter().find(|c| !s.accounts.iter().any(|a| a.kolor == **c)).unwrap_or(&COLORS[0]).to_string());
+    a.color = with(|s| COLORS.iter().find(|c| !s.accounts.iter().any(|a| a.color == **c)).unwrap_or(&COLORS[0]).to_string());
     if !secret.is_empty() {
-        save_secret(&a.id, &a.uzytkownik, secret)?;
+        save_secret(&a.id, &a.user, secret)?;
     }
     let id = a.id.clone();
     let r = with(|s| {
@@ -217,7 +217,7 @@ pub fn connect(mut a: Account, secret: &str) -> Result<(), String> {
     r
 }
 
-/// Usuwa zapisane hasło lub link
+/// Deletes the saved password or link
 pub fn forget(id: &str) {
     unsafe { let _ = CredDeleteW(&target(id), CRED_TYPE_GENERIC, None); }
 }
@@ -230,10 +230,10 @@ pub fn remove(id: &str) {
         s.status.retain(|e| e.account != id);
         s.version += 1;
         let _ = save_accounts(&s.accounts);
-        // także z pliku na dysku
+        // also from the file on disk
         let _ = write_cache(&s.events, &s.status);
         s.stamp = cache_stamp();
-        // trwające pobieranie znało jeszcze to konto
+        // a download in progress still knew this account
         s.again |= s.child.is_some();
     });
 }
@@ -241,8 +241,8 @@ pub fn remove(id: &str) {
 pub fn next_color(id: &str) {
     with(|s| {
         if let Some(a) = s.accounts.iter_mut().find(|a| a.id == id) {
-            let i = COLORS.iter().position(|c| *c == a.kolor).map_or(0, |i| (i + 1) % COLORS.len());
-            a.kolor = COLORS[i].into();
+            let i = COLORS.iter().position(|c| *c == a.color).map_or(0, |i| (i + 1) % COLORS.len());
+            a.color = COLORS[i].into();
         }
         s.version += 1;
         let _ = save_accounts(&s.accounts);
@@ -250,7 +250,7 @@ pub fn next_color(id: &str) {
 }
 
 fn cache_stamp() -> Option<SystemTime> {
-    std::fs::metadata(dir().join("wydarzenia.dat")).and_then(|m| m.modified()).ok()
+    std::fs::metadata(dir().join("events.dat")).and_then(|m| m.modified()).ok()
 }
 
 impl State {
@@ -275,7 +275,7 @@ pub fn sync_now() {
     with(|s| if s.child.is_some() { s.again = true } else if !s.accounts.is_empty() { s.start(true) });
 }
 
-/// Co sekundę: odbiera wynik pobierania, a co 15 minut zaczyna następne.
+/// Every second: collects the result of a download, and starts the next one every 15 minutes.
 pub fn tick(in_use: bool) {
     with(|s| {
         if let Some(c) = &mut s.child {
@@ -303,7 +303,7 @@ pub fn version() -> u32 {
     with(|s| s.version)
 }
 
-/// (konto, opis stanu, czy błąd)
+/// (account, status text, whether it is an error)
 pub fn overview() -> Vec<(Account, String, bool)> {
     with(|s| {
         let busy = s.child.is_some();
@@ -322,10 +322,10 @@ pub fn any() -> bool {
 }
 
 fn color(s: &State, e: &Event) -> String {
-    s.accounts.iter().find(|a| a.id == e.account).map_or(COLORS[0].into(), |a| a.kolor.clone())
+    s.accounts.iter().find(|a| a.id == e.account).map_or(COLORS[0].into(), |a| a.color.clone())
 }
 
-/// Do trzech różnych kolorów kropek pod dniem
+/// Up to three different dot colors below a day
 pub fn dots(day: i64) -> Vec<String> {
     with(|s| {
         let mut v: Vec<String> = vec![];
@@ -343,12 +343,12 @@ pub fn on_day(day: i64) -> Vec<(Event, String)> {
     with(|s| s.events.iter().filter(|e| e.day <= day && day <= e.last).map(|e| (e.clone(), color(s, e))).collect())
 }
 
-/// Trwające i nadchodzące
+/// Current and upcoming ones
 pub fn upcoming(day: i64, min: i32, n: usize) -> Vec<(Event, String)> {
     with(|s| s.events.iter().filter(|e| e.last > day || (e.last == day && (e.from_min < 0 || e.to_min > min || (e.day == day && e.from_min >= min)))).take(n).map(|e| (e.clone(), color(s, e))).collect())
 }
 
-/// Wydarzenia zaczynające się w ciągu `ahead` minut, każde tylko raz: (wydarzenie, kolor, za ile minut)
+/// Events that start within `ahead` minutes, each one only once: (event, color, minutes left)
 pub fn due(day: i64, min: i32, ahead: i32) -> Vec<(Event, String, i32)> {
     with(|s| {
         let left = |e: &Event| (e.day - day) as i32 * 1440 + e.from_min - min;
@@ -372,10 +372,10 @@ mod tests {
     #[test]
     fn polish_accounts_still_load() {
         let a: Accounts = toml::from_str("[[konto]]\nid = 'k1'\nrodzaj = 'plik'\nnazwa = 'Dom'\nkolor = '#112233'\nserwer = 's'\nuzytkownik = 'u'\nplik = 'a.ics'").unwrap();
-        assert_eq!((a.konto[0].rodzaj, a.konto[0].plik.as_str(), a.konto[0].uzytkownik.as_str()), (Kind::Plik, "a.ics", "u"));
+        assert_eq!((a.account[0].kind, a.account[0].file.as_str(), a.account[0].user.as_str()), (Kind::File, "a.ics", "u"));
         let t = toml::to_string(&a).unwrap();
         assert!(t.contains("[[account]]") && t.contains("kind = \"file\"") && t.contains("user = \"u\""), "{t}");
-        assert_eq!(toml::from_str::<Accounts>(&t).unwrap().konto, a.konto);
+        assert_eq!(toml::from_str::<Accounts>(&t).unwrap().account, a.account);
     }
 
 

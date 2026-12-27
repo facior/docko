@@ -1,172 +1,272 @@
-//! Plik dock.toml obok programu. Zmiany działają od razu po zapisaniu.
+//! The dock.toml file next to the program. Changes work as soon as it is saved.
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-/// 1.4 zamiast 1.399999976
+/// 1.4 instead of 1.399999976
 fn short<S: serde::Serializer>(v: &f32, s: S) -> Result<S::Ok, S::Error> {
     s.serialize_f64((*v as f64 * 100.0).round() / 100.0)
 }
 
-/// Widżet na pulpicie
+/// A widget on the desktop
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Desk {
-    #[serde(rename = "widget", alias = "widzet", deserialize_with = "crate::names::builtin")]
-    pub widzet: String,
+    #[serde(alias = "widzet", deserialize_with = "crate::names::builtin")]
+    pub widget: String,
     pub x: i32,
     pub y: i32,
     #[serde(default = "one")]
-    #[serde(rename = "scale", alias = "skala")]
-    pub skala: f32,
+    #[serde(alias = "skala")]
+    pub scale: f32,
 }
+/// What the user changed about one icon, or a custom button ("@button|id"). Paths and commands are private: they never go into a theme.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Own {
+    /// an entry of the dock: a path from `pinned`, "@button|id" or a built-in one like "@bin"
+    pub item: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    /// an image file
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub icon: String,
+    /// what a button opens: a path, "path" with arguments, https:// or keys:Ctrl+Shift+S
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub run: Vec<String>,
+    /// mouse actions, empty = the usual one; see `ACTIONS` and `WHEEL` in main.rs
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub click: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub middle: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub wheel: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub right: String,
+}
+
+/// One more dock: the look and contents of a profile at another edge
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct ExtraDock {
+    pub profile: String,
+    pub edge: String,
+    pub position: String,
+}
+
+/// Finer look settings. The defaults look exactly like Docko without them.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Style {
+    /// empty = Segoe UI
+    pub font: String,
+    /// percent
+    pub text_size: u32,
+    pub seconds: bool,
+    pub hours_12: bool,
+    /// "" = short, full, numbers, iso
+    pub date_format: String,
+    /// mark of an open app: "" = line, dot, bar, none
+    pub mark: String,
+    /// empty = the accent
+    pub mark_color: String,
+    /// the icon jumps when an app starts
+    pub bounce: bool,
+    /// "" = normal, slow, fast, off
+    pub speed: String,
+    /// second background color; empty = one color
+    pub background_2: String,
+    /// "" = down, across
+    pub gradient: String,
+    pub shadow: bool,
+    pub blur: bool,
+}
+
+impl Default for Style {
+    fn default() -> Self {
+        Self { font: String::new(), text_size: 100, seconds: false, hours_12: false, date_format: String::new(), mark: String::new(), mark_color: String::new(), bounce: false, speed: String::new(), background_2: String::new(), gradient: String::new(), shadow: false, blur: false }
+    }
+}
+
+fn simple(s: &Style) -> bool {
+    *s == Style::default()
+}
+
+fn checked(mut s: Style) -> Style {
+    s.font = tidy(&s.font, 60);
+    s.text_size = s.text_size.clamp(80, 130);
+    for (v, all) in [(&mut s.date_format, &["full", "numbers", "iso"][..]), (&mut s.mark, &["dot", "bar", "none"]), (&mut s.speed, &["slow", "fast", "off"]), (&mut s.gradient, &["across"])] {
+        if !all.contains(&v.as_str()) {
+            v.clear();
+        }
+    }
+    for v in [&mut s.mark_color, &mut s.background_2] {
+        if !is_color(v) {
+            v.clear();
+        }
+    }
+    s
+}
+
+pub fn is_color(s: &str) -> bool {
+    s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn tidy(s: &str, n: usize) -> String {
+    s.chars().filter(|c| !c.is_control()).take(n).collect::<String>().trim().into()
+}
+
 fn one() -> f32 {
     1.0
 }
 
-/// Karta Dodatki. Należą do użytkownika, więc nie trafiają do szablonów.
+/// The Extras tab. These belong to the user, so they never go into themes.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Extras {
-    #[serde(rename = "window_previews", alias = "podglad_okien")]
-    pub podglad_okien: bool,
-    #[serde(rename = "drag_and_drop", alias = "przeciaganie")]
-    pub przeciaganie: bool,
-    /// klik w folder rozwija listę plików
-    #[serde(rename = "folder_list", alias = "lista_folderu")]
-    pub lista_folderu: bool,
-    /// Ctrl+Alt+D wysuwa zwinięty dock
-    #[serde(rename = "hotkey", alias = "skrot")]
-    pub skrot: bool,
-    #[serde(rename = "reminders", alias = "przypomnienia")]
-    pub przypomnienia: bool,
-    #[serde(rename = "reminder_minutes", alias = "przypomnienie_min")]
-    pub przypomnienie_min: u32,
-    #[serde(rename = "second_monitor", alias = "drugi_monitor")]
-    pub drugi_monitor: bool,
-    /// przycisk, który pokazuje na chwilę pasek Windows
-    #[serde(rename = "tray_button", alias = "ikony_zegara")]
-    pub ikony_zegara: bool,
-    #[serde(rename = "recycle_bin", alias = "kosz")]
-    pub kosz: bool,
-    #[serde(rename = "music", alias = "muzyka")]
-    pub muzyka: bool,
-    #[serde(rename = "volume", alias = "glosnosc")]
-    pub glosnosc: bool,
-    #[serde(rename = "event", alias = "wydarzenie")]
-    pub wydarzenie: bool,
-    #[serde(rename = "weather", alias = "pogoda")]
-    pub pogoda: bool,
-    #[serde(rename = "city", alias = "miasto")]
-    pub miasto: String,
-    /// kolory zmieniają się razem z trybem Windows
-    #[serde(rename = "follow_windows_theme", alias = "motyw")]
-    pub motyw: bool,
-    #[serde(rename = "badges", alias = "liczniki")]
-    pub liczniki: bool,
-    #[serde(rename = "timer", alias = "minutnik")]
-    pub minutnik: bool,
-    /// ikona, która rozstawia zapamiętane okna
-    #[serde(rename = "window_layout", alias = "uklad_okien")]
-    pub uklad_okien: bool,
-    #[serde(rename = "layout_with_profile", alias = "uklad_z_profilem")]
-    pub uklad_z_profilem: bool,
-    /// dodatkowy monitor: "" = taki sam, "@clock" = zegar i muzyka, inaczej nazwa profilu
-    #[serde(rename = "second_monitor_layout", alias = "drugi_uklad", deserialize_with = "crate::names::builtin")]
-    pub drugi_uklad: String,
-    #[serde(rename = "updates", alias = "aktualizacje")]
-    pub aktualizacje: bool,
-    #[serde(rename = "auto_games", alias = "auto_gry")]
-    pub auto_gry: bool,
-    #[serde(rename = "games_profile", alias = "profil_gry")]
-    pub profil_gry: String,
-    #[serde(rename = "auto_hours", alias = "auto_godziny")]
-    pub auto_godziny: bool,
-    #[serde(rename = "hours_profile", alias = "profil_godziny")]
-    pub profil_godziny: String,
-    /// minuty od północy
-    #[serde(rename = "hours_from", alias = "godzina_od")]
-    pub godzina_od: u32,
-    #[serde(rename = "hours_to", alias = "godzina_do")]
-    pub godzina_do: u32,
-    /// profil, który wróci po automatycznym
-    #[serde(rename = "previous_profile", alias = "profil_przed")]
-    pub profil_przed: String,
+    #[serde(alias = "podglad_okien")]
+    pub window_previews: bool,
+    #[serde(alias = "przeciaganie")]
+    pub drag_and_drop: bool,
+    /// clicking a folder opens a list of its files
+    #[serde(alias = "lista_folderu")]
+    pub folder_list: bool,
+    /// Ctrl+Alt+D brings out a hidden dock
+    #[serde(alias = "skrot")]
+    pub hotkey: bool,
+    #[serde(alias = "przypomnienia")]
+    pub reminders: bool,
+    #[serde(alias = "przypomnienie_min")]
+    pub reminder_minutes: u32,
+    #[serde(alias = "drugi_monitor")]
+    pub second_monitor: bool,
+    /// a button that shows the Windows taskbar for a moment
+    #[serde(alias = "ikony_zegara")]
+    pub tray_button: bool,
+    #[serde(alias = "kosz")]
+    pub recycle_bin: bool,
+    #[serde(alias = "muzyka")]
+    pub music: bool,
+    #[serde(alias = "glosnosc")]
+    pub volume: bool,
+    #[serde(alias = "wydarzenie")]
+    pub event: bool,
+    #[serde(alias = "pogoda")]
+    pub weather: bool,
+    #[serde(alias = "miasto")]
+    pub city: String,
+    /// colors change together with the Windows mode
+    #[serde(alias = "motyw")]
+    pub follow_windows_theme: bool,
+    #[serde(alias = "liczniki")]
+    pub badges: bool,
+    #[serde(alias = "minutnik")]
+    pub timer: bool,
+    /// an icon that arranges the remembered windows
+    #[serde(alias = "uklad_okien")]
+    pub window_layout: bool,
+    #[serde(alias = "uklad_z_profilem")]
+    pub layout_with_profile: bool,
+    /// extra monitor: "" = the same, "@clock" = clock and music, otherwise a profile name
+    #[serde(alias = "drugi_uklad", deserialize_with = "crate::names::builtin")]
+    pub second_monitor_layout: String,
+    #[serde(alias = "aktualizacje")]
+    pub updates: bool,
+    #[serde(alias = "auto_gry")]
+    pub auto_games: bool,
+    #[serde(alias = "profil_gry")]
+    pub games_profile: String,
+    #[serde(alias = "auto_godziny")]
+    pub auto_hours: bool,
+    #[serde(alias = "profil_godziny")]
+    pub hours_profile: String,
+    /// minutes since midnight
+    #[serde(alias = "godzina_od")]
+    pub hours_from: u32,
+    #[serde(alias = "godzina_do")]
+    pub hours_to: u32,
+    /// the profile that returns after an automatic one
+    #[serde(alias = "profil_przed")]
+    pub previous_profile: String,
+    /// dock colors picked from the wallpaper
+    pub wallpaper_colors: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub docks: Vec<ExtraDock>,
 }
 
 impl Default for Extras {
     fn default() -> Self {
         Self {
-            podglad_okien: true, przeciaganie: true, lista_folderu: true, skrot: true, przypomnienia: true, przypomnienie_min: 10, drugi_monitor: false,
-            ikony_zegara: true, kosz: false, muzyka: false, glosnosc: false, wydarzenie: false, pogoda: false, miasto: String::new(),
-            motyw: false, liczniki: true, minutnik: false, uklad_okien: false, uklad_z_profilem: false, drugi_uklad: String::new(), aktualizacje: false,
-            auto_gry: false, profil_gry: String::new(), auto_godziny: false, profil_godziny: String::new(), godzina_od: 480, godzina_do: 960, profil_przed: String::new(),
+            window_previews: true, drag_and_drop: true, folder_list: true, hotkey: true, reminders: true, reminder_minutes: 10, second_monitor: false,
+            tray_button: true, recycle_bin: false, music: false, volume: false, event: false, weather: false, city: String::new(),
+            follow_windows_theme: false, badges: true, timer: false, window_layout: false, layout_with_profile: false, second_monitor_layout: String::new(), updates: false,
+            auto_games: false, games_profile: String::new(), auto_hours: false, hours_profile: String::new(), hours_from: 480, hours_to: 960, previous_profile: String::new(), wallpaper_colors: false, docks: vec![],
         }
     }
 }
 
-/// Karta Narzędzia, też własność użytkownika
+/// The Tools tab, also belongs to the user
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Tools {
-    #[serde(rename = "search", alias = "szukajka")]
-    pub szukajka: bool,
-    #[serde(rename = "colors", alias = "kolory")]
-    pub kolory: bool,
-    #[serde(rename = "text", alias = "tekst")]
-    pub tekst: bool,
-    #[serde(rename = "always_on_top", alias = "na_wierzchu")]
-    pub na_wierzchu: bool,
-    #[serde(rename = "clipboard", alias = "schowek")]
-    pub schowek: bool,
-    #[serde(rename = "keep_awake", alias = "nie_usypiaj")]
-    pub nie_usypiaj: bool,
-    /// okno przeciągane z Shiftem wskakuje w część ekranu
-    #[serde(rename = "zones", alias = "strefy")]
-    pub strefy: bool,
-    #[serde(rename = "zone_layout", alias = "uklad_stref", deserialize_with = "crate::names::choice")]
-    pub uklad_stref: String,
-    /// co pokazuje szukajka oprócz programów
-    #[serde(rename = "search_math", alias = "szukaj_obliczen")]
-    pub szukaj_obliczen: bool,
-    #[serde(rename = "search_files", alias = "szukaj_plikow")]
-    pub szukaj_plikow: bool,
-    #[serde(rename = "search_commands", alias = "szukaj_polecen")]
-    pub szukaj_polecen: bool,
-    #[serde(rename = "hotkey_search", alias = "skrot_szukajka")]
-    pub skrot_szukajka: String,
-    #[serde(rename = "hotkey_colors", alias = "skrot_kolory")]
-    pub skrot_kolory: String,
-    #[serde(rename = "hotkey_text", alias = "skrot_tekst")]
-    pub skrot_tekst: String,
-    #[serde(rename = "hotkey_always_on_top", alias = "skrot_na_wierzchu")]
-    pub skrot_na_wierzchu: String,
-    #[serde(rename = "hotkey_clipboard", alias = "skrot_schowek")]
-    pub skrot_schowek: String,
+    #[serde(alias = "szukajka")]
+    pub search: bool,
+    #[serde(alias = "kolory")]
+    pub colors: bool,
+    #[serde(alias = "tekst")]
+    pub text: bool,
+    #[serde(alias = "na_wierzchu")]
+    pub always_on_top: bool,
+    #[serde(alias = "schowek")]
+    pub clipboard: bool,
+    #[serde(alias = "nie_usypiaj")]
+    pub keep_awake: bool,
+    /// a window dragged with Shift snaps into a part of the screen
+    #[serde(alias = "strefy")]
+    pub zones: bool,
+    #[serde(alias = "uklad_stref", deserialize_with = "crate::names::choice")]
+    pub zone_layout: String,
+    /// what search shows besides apps
+    #[serde(alias = "szukaj_obliczen")]
+    pub search_math: bool,
+    #[serde(alias = "szukaj_plikow")]
+    pub search_files: bool,
+    #[serde(alias = "szukaj_polecen")]
+    pub search_commands: bool,
+    #[serde(alias = "skrot_szukajka")]
+    pub hotkey_search: String,
+    #[serde(alias = "skrot_kolory")]
+    pub hotkey_colors: String,
+    #[serde(alias = "skrot_tekst")]
+    pub hotkey_text: String,
+    #[serde(alias = "skrot_na_wierzchu")]
+    pub hotkey_always_on_top: String,
+    #[serde(alias = "skrot_schowek")]
+    pub hotkey_clipboard: String,
 }
 
 impl Default for Tools {
     fn default() -> Self {
-        // AltGr to Ctrl+Alt, więc żaden z tych skrótów nie może zabierać polskiej litery
+        // AltGr is Ctrl+Alt, so none of these hotkeys may take away a Polish letter
         let k = |c: &str| format!("Ctrl+Alt+{c}");
-        Self { szukajka: true, kolory: true, tekst: true, na_wierzchu: true, schowek: true, nie_usypiaj: false, strefy: true, uklad_stref: "halves".into(), szukaj_obliczen: true, szukaj_plikow: true, szukaj_polecen: true, skrot_szukajka: k("F"), skrot_kolory: k("K"), skrot_tekst: k("T"), skrot_na_wierzchu: k("P"), skrot_schowek: k("V") }
+        Self { search: true, colors: true, text: true, always_on_top: true, clipboard: true, keep_awake: false, zones: true, zone_layout: "halves".into(), search_math: true, search_files: true, search_commands: true, hotkey_search: k("F"), hotkey_colors: k("K"), hotkey_text: k("T"), hotkey_always_on_top: k("P"), hotkey_clipboard: k("V") }
     }
 }
 
-/// tyle pierwszych narzędzi ma skrót
+/// this many of the first tools have a hotkey
 pub const KEYS: usize = 5;
 
 impl Tools {
     pub fn on(&mut self, i: usize) -> &mut bool {
-        [&mut self.szukajka, &mut self.kolory, &mut self.tekst, &mut self.na_wierzchu, &mut self.schowek, &mut self.nie_usypiaj, &mut self.strefy].into_iter().nth(i).expect("narzędzie")
+        [&mut self.search, &mut self.colors, &mut self.text, &mut self.always_on_top, &mut self.clipboard, &mut self.keep_awake, &mut self.zones].into_iter().nth(i).expect("narzędzie")
     }
     pub fn finds(&mut self, i: usize) -> &mut bool {
-        [&mut self.szukaj_obliczen, &mut self.szukaj_plikow, &mut self.szukaj_polecen].into_iter().nth(i).expect("rodzaj wyników")
+        [&mut self.search_math, &mut self.search_files, &mut self.search_commands].into_iter().nth(i).expect("rodzaj wyników")
     }
     pub fn keys(&self) -> [&String; KEYS] {
-        [&self.skrot_szukajka, &self.skrot_kolory, &self.skrot_tekst, &self.skrot_na_wierzchu, &self.skrot_schowek]
+        [&self.hotkey_search, &self.hotkey_colors, &self.hotkey_text, &self.hotkey_always_on_top, &self.hotkey_clipboard]
     }
     pub fn key(&mut self, i: usize) -> &mut String {
-        [&mut self.skrot_szukajka, &mut self.skrot_kolory, &mut self.skrot_tekst, &mut self.skrot_na_wierzchu, &mut self.skrot_schowek].into_iter().nth(i).expect("skrót")
+        [&mut self.hotkey_search, &mut self.hotkey_colors, &mut self.hotkey_text, &mut self.hotkey_always_on_top, &mut self.hotkey_clipboard].into_iter().nth(i).expect("skrót")
     }
 }
 
@@ -182,92 +282,106 @@ fn plain(e: &Extras) -> bool {
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     /// en, pl
-    #[serde(rename = "language", alias = "jezyk")]
-    pub jezyk: String,
-    /// nazwa bieżącego profilu; pusta = bez profili
+    #[serde(alias = "jezyk")]
+    pub language: String,
+    /// name of the current profile; empty = no profiles
     #[serde(skip_serializing_if = "String::is_empty")]
-    #[serde(rename = "profile", alias = "profil")]
-    pub profil: String,
+    #[serde(alias = "profil")]
+    pub profile: String,
     #[serde(serialize_with = "short")]
-    #[serde(rename = "icon_size", alias = "wielkosc_ikon")]
-    pub wielkosc_ikon: f32,
+    #[serde(alias = "wielkosc_ikon")]
+    pub icon_size: f32,
     #[serde(serialize_with = "short")]
-    #[serde(rename = "spacing", alias = "odstep")]
-    pub odstep: f32,
+    #[serde(alias = "odstep")]
+    pub spacing: f32,
     #[serde(serialize_with = "short")]
-    #[serde(rename = "padding", alias = "margines")]
-    pub margines: f32,
-    #[serde(rename = "edge_distance", alias = "od_dolu")]
-    pub od_dolu: i32,
+    #[serde(alias = "margines")]
+    pub padding: f32,
+    #[serde(alias = "od_dolu")]
+    pub edge_distance: i32,
     #[serde(serialize_with = "short")]
-    #[serde(rename = "corner_radius", alias = "zaokraglenie")]
-    pub zaokraglenie: f32,
+    #[serde(alias = "zaokraglenie")]
+    pub corner_radius: f32,
     #[serde(serialize_with = "short")]
-    #[serde(rename = "magnification", alias = "powiekszenie")]
-    pub powiekszenie: f32,
-    #[serde(rename = "position", alias = "pozycja", deserialize_with = "crate::names::choice")]
-    pub pozycja: String,
+    #[serde(alias = "powiekszenie")]
+    pub magnification: f32,
+    #[serde(alias = "pozycja", deserialize_with = "crate::names::choice")]
+    pub position: String,
     /// bottom, left, right
-    #[serde(rename = "edge", alias = "krawedz", deserialize_with = "crate::names::choice")]
-    pub krawedz: String,
-    #[serde(rename = "background", alias = "tlo")]
-    pub tlo: String,
-    #[serde(rename = "opacity", alias = "krycie")]
-    pub krycie: u32,
-    #[serde(rename = "border", alias = "obwodka")]
-    pub obwodka: String,
-    #[serde(rename = "accent", alias = "akcent")]
-    pub akcent: String,
-    #[serde(rename = "text", alias = "tekst")]
-    pub tekst: String,
-    #[serde(rename = "open_windows", alias = "otwarte_okna")]
-    pub otwarte_okna: bool,
-    /// pierwsze ikony: ustawienia Docko i menu Start
-    #[serde(rename = "docko_icon", alias = "ikona_docko")]
-    pub ikona_docko: bool,
-    #[serde(rename = "windows_icon", alias = "ikona_windows")]
-    pub ikona_windows: bool,
-    #[serde(rename = "hide_taskbar", alias = "chowaj_pasek")]
-    pub chowaj_pasek: bool,
-    /// zwija dock, gdy na głównym ekranie jest zmaksymalizowane okno
-    #[serde(rename = "auto_hide", alias = "chowaj_dock")]
-    pub chowaj_dock: bool,
-    #[serde(rename = "top_bar", alias = "gorny_pasek")]
-    pub gorny_pasek: bool,
-    /// widżety na górnym pasku zamiast na docku
-    #[serde(rename = "widgets_on_top_bar", alias = "widzety_u_gory")]
-    pub widzety_u_gory: bool,
-    /// sąsiednie ikony też rosną pod kursorem
-    #[serde(rename = "wave", alias = "fala")]
-    pub fala: bool,
-    #[serde(rename = "clock", alias = "zegar")]
-    pub zegar: bool,
-    #[serde(rename = "date", alias = "data")]
-    pub data: bool,
-    /// nazwy plików z folderu widzety
+    #[serde(alias = "krawedz", deserialize_with = "crate::names::choice")]
+    pub edge: String,
+    #[serde(alias = "tlo")]
+    pub background: String,
+    #[serde(alias = "krycie")]
+    pub opacity: u32,
+    #[serde(alias = "obwodka")]
+    pub border: String,
+    #[serde(alias = "akcent")]
+    pub accent: String,
+    #[serde(alias = "tekst")]
+    pub text: String,
+    #[serde(alias = "otwarte_okna")]
+    pub open_windows: bool,
+    /// the first icons: Docko settings and the Start menu
+    #[serde(alias = "ikona_docko")]
+    pub docko_icon: bool,
+    #[serde(alias = "ikona_windows")]
+    pub windows_icon: bool,
+    #[serde(alias = "chowaj_pasek")]
+    pub hide_taskbar: bool,
+    /// hides the dock while there is a maximized window on the main screen
+    #[serde(alias = "chowaj_dock")]
+    pub auto_hide: bool,
+    #[serde(alias = "gorny_pasek")]
+    pub top_bar: bool,
+    /// widgets on the top bar instead of the dock
+    #[serde(alias = "widzety_u_gory")]
+    pub widgets_on_top_bar: bool,
+    /// neighboring icons also grow under the cursor
+    #[serde(alias = "fala")]
+    pub wave: bool,
+    #[serde(alias = "zegar")]
+    pub clock: bool,
+    #[serde(alias = "data")]
+    pub date: bool,
+    /// file names from the `widgets` folder
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    #[serde(rename = "widgets", alias = "widzety")]
-    pub widzety: Vec<String>,
+    #[serde(alias = "widzety")]
+    pub widgets: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    #[serde(rename = "desktop", alias = "pulpit")]
-    pub pulpit: Vec<Desk>,
+    #[serde(alias = "pulpit")]
+    pub desktop: Vec<Desk>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    #[serde(rename = "pinned", alias = "przypiete")]
-    pub przypiete: Vec<String>,
+    #[serde(alias = "przypiete")]
+    pub pinned: Vec<String>,
     #[serde(skip_serializing_if = "plain")]
-    #[serde(rename = "extras", alias = "dodatki")]
-    pub dodatki: Extras,
+    #[serde(alias = "dodatki")]
+    pub extras: Extras,
     #[serde(skip_serializing_if = "usual")]
-    #[serde(rename = "tools", alias = "narzedzia")]
-    pub narzedzia: Tools,
+    #[serde(alias = "narzedzia")]
+    pub tools: Tools,
+    #[serde(skip_serializing_if = "simple")]
+    pub style: Style,
+    /// picture on the dock instead of a color; belongs to the user, like the icons
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub background_image: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub icons: Vec<Own>,
+}
+
+impl Config {
+    /// Changes to one icon
+    pub fn own(&self, item: &str) -> Option<&Own> {
+        self.icons.iter().find(|o| o.item == item)
+    }
 }
 
 impl Default for Config {
     fn default() -> Self {
         Self {
-            jezyk: "en".into(), profil: String::new(), wielkosc_ikon: 40.0, odstep: 12.0, margines: 10.0, od_dolu: 8, zaokraglenie: 18.0, powiekszenie: 1.25,
-            pozycja: "center".into(), krawedz: "bottom".into(), tlo: "#1e2026".into(), krycie: 84, obwodka: "#4a4e5a".into(), akcent: "#4ca0ff".into(),
-            tekst: "#ebeef5".into(), otwarte_okna: true, ikona_docko: true, ikona_windows: true, chowaj_pasek: true, chowaj_dock: true, gorny_pasek: false, widzety_u_gory: false, fala: false, zegar: true, data: true, widzety: vec![], pulpit: vec![], przypiete: vec![], dodatki: Extras::default(), narzedzia: Tools::default(),
+            language: "en".into(), profile: String::new(), icon_size: 40.0, spacing: 12.0, padding: 10.0, edge_distance: 8, corner_radius: 18.0, magnification: 1.25,
+            position: "center".into(), edge: "bottom".into(), background: "#1e2026".into(), opacity: 84, border: "#4a4e5a".into(), accent: "#4ca0ff".into(),
+            text: "#ebeef5".into(), open_windows: true, docko_icon: true, windows_icon: true, hide_taskbar: true, auto_hide: true, top_bar: false, widgets_on_top_bar: false, wave: false, clock: true, date: true, widgets: vec![], desktop: vec![], pinned: vec![], extras: Extras::default(), tools: Tools::default(), style: Style::default(), background_image: String::new(), icons: vec![],
         }
     }
 }
@@ -278,14 +392,25 @@ pub fn color(hex: &str, alpha: u32) -> u32 {
     alpha.min(255) << 24 | rgb
 }
 
-/// Czytelny kolor napisu na danym tle
+/// A readable text color for the given background
 pub fn ink(bg: u32) -> u32 {
     let l = (bg >> 16 & 255) * 299 + (bg >> 8 & 255) * 587 + (bg & 255) * 114;
     if l > 140_000 { 0xff14161a } else { 0xffffffff }
 }
 
+/// Folder with the user's files. The installed program can't write next to itself, so its files are in %APPDATA%\Docko;
+/// any other copy keeps them next to the program.
+pub fn home() -> PathBuf {
+    static HOME: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    HOME.get_or_init(|| {
+        let dir = std::env::current_exe().unwrap_or_default().parent().map(PathBuf::from).unwrap_or_default();
+        if crate::setup::programs().is_some_and(|p| p == dir) { crate::setup::data().unwrap_or(dir) } else { dir }
+    })
+    .clone()
+}
+
 pub fn path() -> PathBuf {
-    std::env::current_exe().unwrap_or_default().with_file_name("dock.toml")
+    home().join("dock.toml")
 }
 
 pub fn parse(text: &str) -> Result<Config, String> {
@@ -293,19 +418,27 @@ pub fn parse(text: &str) -> Result<Config, String> {
 }
 
 pub fn limit(mut c: Config) -> Config {
-    c.wielkosc_ikon = c.wielkosc_ikon.clamp(16.0, 128.0);
-    c.odstep = c.odstep.clamp(0.0, 64.0);
-    c.margines = c.margines.clamp(0.0, 64.0);
-    c.zaokraglenie = c.zaokraglenie.clamp(0.0, 100.0);
-    c.powiekszenie = c.powiekszenie.clamp(1.0, 2.0);
-    c.od_dolu = c.od_dolu.clamp(0, 500);
-    c.krycie = c.krycie.min(100);
-    c.dodatki.przypomnienie_min = c.dodatki.przypomnienie_min.min(1440);
-    c.dodatki.miasto = c.dodatki.miasto.chars().filter(|c| !c.is_control()).take(60).collect::<String>().trim().into();
-    (c.dodatki.godzina_od, c.dodatki.godzina_do) = (c.dodatki.godzina_od.min(1439), c.dodatki.godzina_do.min(1439));
-    c.pulpit.truncate(30);
-    for d in &mut c.pulpit {
-        d.skala = if d.skala.is_finite() { d.skala.clamp(0.6, 2.5) } else { 1.0 };
+    c.icon_size = c.icon_size.clamp(16.0, 128.0);
+    c.spacing = c.spacing.clamp(0.0, 64.0);
+    c.padding = c.padding.clamp(0.0, 64.0);
+    c.corner_radius = c.corner_radius.clamp(0.0, 100.0);
+    c.magnification = c.magnification.clamp(1.0, 2.0);
+    c.edge_distance = c.edge_distance.clamp(0, 500);
+    c.opacity = c.opacity.min(100);
+    c.extras.reminder_minutes = c.extras.reminder_minutes.min(1440);
+    c.extras.city = c.extras.city.chars().filter(|c| !c.is_control()).take(60).collect::<String>().trim().into();
+    (c.extras.hours_from, c.extras.hours_to) = (c.extras.hours_from.min(1439), c.extras.hours_to.min(1439));
+    c.style = checked(c.style);
+    c.background_image = tidy(&c.background_image, 500);
+    c.icons.truncate(200);
+    for o in &mut c.icons {
+        (o.name, o.icon) = (tidy(&o.name, 60), tidy(&o.icon, 500));
+        o.run = o.run.iter().map(|r| tidy(r, 1000)).filter(|r| !r.is_empty()).take(12).collect();
+    }
+    c.extras.docks.truncate(3);
+    c.desktop.truncate(30);
+    for d in &mut c.desktop {
+        d.scale = if d.scale.is_finite() { d.scale.clamp(0.6, 2.5) } else { 1.0 };
     }
     c
 }
@@ -340,7 +473,7 @@ widgets_on_top_bar = false   # widgets on the top bar instead of the dock
 wave = false                 # neighboring icons grow under the cursor too
 clock = true
 date = true
-widgets = []                 # file names from the widzety folder
+widgets = []                 # file names from the widgets folder
 
 # .lnk shortcuts, .exe apps or folders, in dock order
 pinned = [
@@ -349,9 +482,9 @@ pinned = [
     )
 }
 
-/// Wpisuje ustawienia do istniejącego tekstu; komentarze, układ i niezmienione wartości zostają.
-/// None = tekstu nie da się poprawić (błąd składni albo nieznany klucz).
-fn merge(text: &str, c: &Config) -> Option<String> {
+/// Writes the settings into existing text; comments, layout and unchanged values stay.
+/// None = the text can't be fixed (a syntax error or an unknown key).
+pub fn merge(text: &str, c: &Config) -> Option<String> {
     use toml_edit::{Array, DocumentMut, Item, Value};
     let old = parse(text).ok()?;
     let mut doc: DocumentMut = text.parse().ok()?;
@@ -367,20 +500,20 @@ fn merge(text: &str, c: &Config) -> Option<String> {
         }
     };
     let f = |v: f32| Value::from((v as f64 * 100.0).round() / 100.0);
-    set("icon_size", c.wielkosc_ikon != old.wielkosc_ikon, f(c.wielkosc_ikon));
-    set("spacing", c.odstep != old.odstep, f(c.odstep));
-    set("padding", c.margines != old.margines, f(c.margines));
-    set("edge_distance", c.od_dolu != old.od_dolu, (c.od_dolu as i64).into());
-    set("corner_radius", c.zaokraglenie != old.zaokraglenie, f(c.zaokraglenie));
-    set("magnification", c.powiekszenie != old.powiekszenie, f(c.powiekszenie));
-    set("opacity", c.krycie != old.krycie, (c.krycie as i64).into());
-    for (k, new, old) in [("language", &c.jezyk, &old.jezyk), ("profile", &c.profil, &old.profil), ("position", &c.pozycja, &old.pozycja), ("edge", &c.krawedz, &old.krawedz), ("background", &c.tlo, &old.tlo), ("border", &c.obwodka, &old.obwodka), ("accent", &c.akcent, &old.akcent), ("text", &c.tekst, &old.tekst)] {
+    set("icon_size", c.icon_size != old.icon_size, f(c.icon_size));
+    set("spacing", c.spacing != old.spacing, f(c.spacing));
+    set("padding", c.padding != old.padding, f(c.padding));
+    set("edge_distance", c.edge_distance != old.edge_distance, (c.edge_distance as i64).into());
+    set("corner_radius", c.corner_radius != old.corner_radius, f(c.corner_radius));
+    set("magnification", c.magnification != old.magnification, f(c.magnification));
+    set("opacity", c.opacity != old.opacity, (c.opacity as i64).into());
+    for (k, new, old) in [("language", &c.language, &old.language), ("profile", &c.profile, &old.profile), ("position", &c.position, &old.position), ("edge", &c.edge, &old.edge), ("background", &c.background, &old.background), ("border", &c.border, &old.border), ("accent", &c.accent, &old.accent), ("text", &c.text, &old.text), ("background_image", &c.background_image, &old.background_image)] {
         set(k, new != old, new.as_str().into());
     }
-    for (k, new, old) in [("open_windows", c.otwarte_okna, old.otwarte_okna), ("docko_icon", c.ikona_docko, old.ikona_docko), ("windows_icon", c.ikona_windows, old.ikona_windows), ("hide_taskbar", c.chowaj_pasek, old.chowaj_pasek), ("auto_hide", c.chowaj_dock, old.chowaj_dock), ("top_bar", c.gorny_pasek, old.gorny_pasek), ("widgets_on_top_bar", c.widzety_u_gory, old.widzety_u_gory), ("wave", c.fala, old.fala), ("clock", c.zegar, old.zegar), ("date", c.data, old.data)] {
+    for (k, new, old) in [("open_windows", c.open_windows, old.open_windows), ("docko_icon", c.docko_icon, old.docko_icon), ("windows_icon", c.windows_icon, old.windows_icon), ("hide_taskbar", c.hide_taskbar, old.hide_taskbar), ("auto_hide", c.auto_hide, old.auto_hide), ("top_bar", c.top_bar, old.top_bar), ("widgets_on_top_bar", c.widgets_on_top_bar, old.widgets_on_top_bar), ("wave", c.wave, old.wave), ("clock", c.clock, old.clock), ("date", c.date, old.date)] {
         set(k, new != old, new.into());
     }
-    let mut list: Array = c.przypiete.iter().map(String::as_str).collect();
+    let mut list: Array = c.pinned.iter().map(String::as_str).collect();
     for v in list.iter_mut() {
         v.decor_mut().set_prefix("\n  ");
     }
@@ -388,43 +521,62 @@ fn merge(text: &str, c: &Config) -> Option<String> {
         list.set_trailing("\n");
         list.set_trailing_comma(true);
     }
-    let ids: Array = c.widzety.iter().map(String::as_str).collect();
-    set("widgets", c.widzety != old.widzety, ids.into());
+    let ids: Array = c.widgets.iter().map(String::as_str).collect();
+    set("widgets", c.widgets != old.widgets, ids.into());
     let desk: Array = c
-        .pulpit
+        .desktop
         .iter()
         .map(|d| {
             let mut t = toml_edit::InlineTable::new();
-            t.insert("widget", d.widzet.as_str().into());
+            t.insert("widget", d.widget.as_str().into());
             t.insert("x", (d.x as i64).into());
             t.insert("y", (d.y as i64).into());
-            t.insert("scale", f(d.skala));
+            t.insert("scale", f(d.scale));
             t
         })
         .collect();
-    set("desktop", c.pulpit != old.pulpit, desk.into());
-    set("pinned", c.przypiete != old.przypiete, list.into());
+    set("desktop", c.desktop != old.desktop, desk.into());
+    set("pinned", c.pinned != old.pinned, list.into());
     let table = |v: Result<toml::Value, _>| v.ok().and_then(|v: toml::Value| v.as_table().cloned());
-    for (name, new, old) in [("extras", table(toml::Value::try_from(&c.dodatki)), table(toml::Value::try_from(&old.dodatki))), ("tools", table(toml::Value::try_from(&c.narzedzia)), table(toml::Value::try_from(&old.narzedzia)))] {
+    for (name, new, old) in [("extras", table(toml::Value::try_from(&c.extras)), table(toml::Value::try_from(&old.extras))), ("tools", table(toml::Value::try_from(&c.tools)), table(toml::Value::try_from(&old.tools))), ("style", table(toml::Value::try_from(&c.style)), table(toml::Value::try_from(&old.style)))] {
         let (new, old) = (new?, old?);
         for (k, v) in new.iter().filter(|(k, v)| old.get(*k) != Some(v)) {
-            doc[name].or_insert(toml_edit::table())[k] = toml_edit::value(match v {
-                toml::Value::Boolean(b) => Value::from(*b),
-                toml::Value::Integer(i) => (*i).into(),
-                v => v.as_str().unwrap_or_default().into(),
-            });
+            doc[name].or_insert(toml_edit::table())[k] = toml_edit::value(edit(v));
         }
+        // empty lists aren't written, so the old ones have to go
+        for k in old.keys().filter(|k| !new.contains_key(*k)) {
+            if let Some(t) = doc.get_mut(name).and_then(Item::as_table_like_mut) {
+                t.remove(k);
+            }
+        }
+    }
+    if c.icons != old.icons {
+        let mut list = toml_edit::ArrayOfTables::new();
+        for o in &c.icons {
+            list.push(table(toml::Value::try_from(o))?.iter().map(|(k, v)| (k.as_str(), Item::Value(edit(v)))).collect());
+        }
+        if list.is_empty() { doc.remove("icons"); } else { doc["icons"] = Item::ArrayOfTables(list); }
     }
     Some(doc.to_string())
 }
 
-/// Zapisuje ustawienia. Uszkodzony plik zostaje obok jako dock-bledny.toml.
+fn edit(v: &toml::Value) -> toml_edit::Value {
+    match v {
+        toml::Value::Boolean(b) => (*b).into(),
+        toml::Value::Integer(i) => (*i).into(),
+        toml::Value::Array(a) => a.iter().map(edit).collect::<toml_edit::Array>().into(),
+        toml::Value::Table(t) => toml_edit::Value::InlineTable(t.iter().map(|(k, v)| (k.as_str(), edit(v))).collect()),
+        v => v.as_str().unwrap_or_default().into(),
+    }
+}
+
+/// Saves the settings. A damaged file stays next to it as dock-damaged.toml.
 pub fn save(c: &Config) -> Result<(), String> {
     let old = std::fs::read_to_string(path()).unwrap_or_default();
     let text = match merge(&old, c) {
         Some(t) => t,
         None => {
-            std::fs::write(path().with_file_name("dock-bledny.toml"), &old).map_err(|e| e.to_string())?;
+            std::fs::write(path().with_file_name("dock-damaged.toml"), &old).map_err(|e| e.to_string())?;
             merge(&template(&[]), c).ok_or("błąd szablonu")?
         }
     };
@@ -441,27 +593,34 @@ mod tests {
         let text = template(&["C:\\a.lnk".into()]) + "# mój komentarz\n";
         let mut c = parse(&text).unwrap();
         assert_eq!(merge(&text, &c).unwrap(), text);
-        c.wielkosc_ikon = 52.0;
-        c.tlo = "#000000".into();
-        c.jezyk = "pl".into();
-        c.zegar = false;
-        c.gorny_pasek = true;
-        c.krawedz = "left".into();
-        c.dodatki.kosz = true;
-        c.narzedzia.nie_usypiaj = true;
-        c.narzedzia.skrot_tekst = "Win+Alt+9".into();
-        c.dodatki.miasto = "Łódź".into();
-        c.pulpit = vec![Desk { widzet: "@calendar".into(), x: -5, y: 40, skala: 1.2 }];
-        c.widzety = vec!["procesor".into(), "żółw".into()];
-        c.przypiete = vec!["C:\\b'c.exe".into(), "C:\\a.lnk".into()];
+        c.icon_size = 52.0;
+        c.background = "#000000".into();
+        c.language = "pl".into();
+        c.clock = false;
+        c.top_bar = true;
+        c.edge = "left".into();
+        c.extras.recycle_bin = true;
+        c.tools.keep_awake = true;
+        c.tools.hotkey_text = "Win+Alt+9".into();
+        c.extras.city = "Łódź".into();
+        c.desktop = vec![Desk { widget: "@calendar".into(), x: -5, y: 40, scale: 1.2 }];
+        c.widgets = vec!["procesor".into(), "żółw".into()];
+        c.style = Style { font: "Consolas".into(), text_size: 120, seconds: true, mark: "dot".into(), background_2: "#112233".into(), shadow: true, ..Default::default() };
+        c.background_image = "C:\\a'b.png".into();
+        c.icons = vec![Own { item: "@button|praca".into(), name: "Praca".into(), run: vec!["https://example.com".into(), "\"C:\\a b.exe\" --x".into()], wheel: "volume".into(), ..Default::default() }];
+        c.extras.docks = vec![ExtraDock { profile: "Boczny".into(), edge: "left".into(), position: "center".into() }];
+        c.pinned = vec!["C:\\b'c.exe".into(), "C:\\a.lnk".into()];
         let out = merge(&text, &c).unwrap();
         assert_eq!(parse(&out).unwrap(), c);
         assert!(out.contains("# mój komentarz") && out.contains("hide_taskbar = true          # the Windows"));
         let mut d = c.clone();
-        d.powiekszenie = 1.4;
-        d.dodatki.kosz = false;
-        d.zegar = true;
-        d.przypiete.clear();
+        d.magnification = 1.4;
+        d.extras.recycle_bin = false;
+        d.clock = true;
+        d.pinned.clear();
+        d.icons.clear();
+        d.extras.docks.clear();
+        d.style.seconds = false;
         let out = merge(&out, &d).unwrap();
         assert!(out.contains("magnification = 1.4         # icon"), "{out}");
         assert_eq!(parse(&out).unwrap(), d);
@@ -471,8 +630,8 @@ mod tests {
     #[test]
     fn template_is_valid_and_limits_work() {
         let c = parse(&template(&[r"C:\A b\x.lnk".into()])).unwrap();
-        assert_eq!(c.przypiete, [r"C:\A b\x.lnk"]);
-        assert_eq!(parse("wielkosc_ikon = 9000.0").unwrap().wielkosc_ikon, 128.0);
+        assert_eq!(c.pinned, [r"C:\A b\x.lnk"]);
+        assert_eq!(parse("wielkosc_ikon = 9000.0").unwrap().icon_size, 128.0);
         assert!(parse("tlo = ").is_err() && parse("literowka = 1").is_err());
         assert_eq!((color("#0a0b0c", 255), color("źle", 0)), (0xff0a0b0c, 0x808080));
     }
