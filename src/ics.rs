@@ -35,6 +35,9 @@ impl When {
             When::At(n, tz) => resolve(*n, *tz).with_timezone(&local),
         }
     }
+    pub fn local_naive(&self, local: Tz) -> NaiveDateTime {
+        self.instant(local).naive_local()
+    }
     fn with_naive(&self, n: NaiveDateTime) -> When {
         match self {
             When::Day(_) => When::Day(n.date()),
@@ -45,8 +48,13 @@ impl When {
 
 #[derive(Clone, Debug)]
 pub struct VEvent {
+    /// the whole block
+    pub raw: String,
     pub uid: String,
     pub title: String,
+    pub location: String,
+    /// the first reminder relative to the start, e.g. "-PT15M"
+    pub trigger: String,
     pub start: When,
     pub end: When,
     pub rrule: Option<String>,
@@ -173,22 +181,45 @@ pub fn vevent_blocks(text: &str) -> Vec<&str> {
     out
 }
 
-/// Event properties without the VALARM section, which has its own descriptions and dates
-fn props(block: &str) -> Vec<&str> {
-    let (mut out, mut inside) = (vec![], false);
+impl VEvent {
+    pub fn freq(&self) -> String {
+        self.rrule.as_deref().and_then(|r| rule_part(r, "FREQ")).unwrap_or_default().to_string()
+    }
+}
+
+pub fn rule_part<'a>(rule: &'a str, name: &str) -> Option<&'a str> {
+    rule.split(';').find_map(|p| p.split_once('=').filter(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v))
+}
+
+/// Event properties and separately the VALARM sections, which have their own descriptions and dates
+pub fn split_alarms(block: &str) -> (Vec<&str>, Vec<Vec<&str>>) {
+    let (mut props, mut alarms, mut inside) = (vec![], vec![], None::<Vec<&str>>);
     for l in block.lines() {
-        match l {
-            "BEGIN:VALARM" => inside = true,
-            "END:VALARM" => inside = false,
-            _ if !inside => out.push(l),
-            _ => {}
+        match (l, &mut inside) {
+            ("BEGIN:VALARM", _) => inside = Some(vec![]),
+            ("END:VALARM", Some(_)) => alarms.push(inside.take().unwrap()),
+            (_, Some(a)) => a.push(l),
+            _ => props.push(l),
         }
     }
-    out
+    (props, alarms)
+}
+
+/// "-PT15M" of an alarm that counts from the start of the event
+fn trigger(alarm: &[&str]) -> Option<String> {
+    if alarm.contains(&"ACTION:NONE") {
+        return None;
+    }
+    let (_, params, value) = alarm.iter().filter_map(|l| split_prop(l)).find(|p| p.0 == "TRIGGER")?;
+    (!params.contains("RELATED=END") && parse_duration(value).is_some()).then(|| value.trim().to_string())
 }
 
 fn parse_event(block: &str, local: Tz) -> Option<VEvent> {
+    let (props, alarms) = split_alarms(block);
     let mut e = VEvent {
+        raw: block.to_string(),
+        location: String::new(),
+        trigger: alarms.iter().find_map(|a| trigger(a)).unwrap_or_default(),
         uid: String::new(),
         title: String::new(),
         start: When::Day(NaiveDate::MIN),
@@ -200,10 +231,11 @@ fn parse_event(block: &str, local: Tz) -> Option<VEvent> {
         cancelled: false,
     };
     let (mut start, mut end, mut duration) = (None, None, None);
-    for (name, params, value) in props(block).into_iter().filter_map(split_prop) {
+    for (name, params, value) in props.into_iter().filter_map(split_prop) {
         let list = || value.split(',').filter_map(|v| parse_when(params, v, local)).collect::<Vec<_>>();
         match name {
             "SUMMARY" => e.title = unescape(value).trim().to_string(),
+            "LOCATION" => e.location = unescape(value).trim().to_string(),
             "DTSTART" => start = parse_when(params, value, local),
             "DTEND" => end = parse_when(params, value, local),
             "DURATION" => duration = parse_duration(value),
@@ -238,6 +270,8 @@ pub fn parse(text: &str, local: Tz) -> Vec<VEvent> {
 #[derive(Clone, Debug)]
 pub struct Occurrence<'a> {
     pub event: &'a VEvent,
+    /// which occurrence of the series it is
+    pub key: When,
     pub start: DateTime<Tz>,
     pub end: DateTime<Tz>,
 }
@@ -286,17 +320,17 @@ pub fn expand<'a>(events: &'a [VEvent], local: Tz, from: DateTime<Tz>, to: DateT
     for e in events.iter().filter(|e| !e.cancelled) {
         let length = e.end.instant(local) - e.start.instant(local);
         let days = e.end.naive() - e.start.naive();
-        let mut add = |w: When| {
+        let mut add = |w: When, key: When| {
             let start = w.instant(local);
             // all-day events are counted in days, because a day with a clock change has 23 or 25 h
             let end = if w.is_day() { w.with_naive(w.naive() + days).instant(local) } else { start + length };
             let end = end.max(start);
             if end.max(start + Duration::seconds(1)) > from && start < to {
-                out.push(Occurrence { event: e, start, end });
+                out.push(Occurrence { event: e, key, start, end });
             }
         };
-        if e.recurrence_id.is_some() {
-            add(e.start);
+        if let Some(key) = e.recurrence_id {
+            add(e.start, key);
             continue;
         }
         let mut dates = match &e.rrule {
@@ -314,7 +348,7 @@ pub fn expand<'a>(events: &'a [VEvent], local: Tz, from: DateTime<Tz>, to: DateT
         for w in dates {
             let t = w.instant(local).to_utc();
             if !excluded.contains(&t) && !overridden.contains(&(e.uid.as_str(), t)) {
-                add(w);
+                add(w, w);
             }
         }
     }

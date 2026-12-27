@@ -117,6 +117,11 @@ pub fn english(s: &str) -> &str {
     EN.iter().find(|e| e.0 == s).map_or(s, |e| e.1)
 }
 
+#[cfg(test)]
+pub fn translated(s: &str) -> bool {
+    exact(s).is_some()
+}
+
 fn exact(s: &str) -> Option<&'static str> {
     other(s).or_else(|| EN.iter().find(|e| e.0 == s).map(|e| e.1))
 }
@@ -269,7 +274,41 @@ const EN: &[(&str, &str)] = &[
     ("Brak wydarzeń tego dnia", "No events on this day"), ("Brak nadchodzących wydarzeń", "No upcoming events"), ("i jeszcze {}", "and {} more"), ("(bez nazwy)", "(untitled)"),
     ("teraz", "now"), ("za {} min", "in {} min"),
     // menus
-    ("Większy", "Larger"), ("Mniejszy", "Smaller"), ("Usuń z pulpitu", "Remove from desktop"), ("Ustawienia", "Settings"), ("Ustawienia Docko", "Docko settings"),
+    ("Nowy Rok", "New Year's Day"), ("Trzech Króli", "Epiphany"), ("Święto Pracy", "Labour Day"), ("Święto Konstytucji 3 Maja", "Constitution Day"),
+    ("Wniebowzięcie NMP", "Assumption of Mary"), ("Wszystkich Świętych", "All Saints' Day"), ("Narodowe Święto Niepodległości", "Independence Day"),
+    ("Boże Narodzenie", "Christmas Day"), ("Drugi dzień Bożego Narodzenia", "Second Day of Christmas"), ("Wielkanoc", "Easter Sunday"),
+    ("Poniedziałek Wielkanocny", "Easter Monday"), ("Zielone Świątki", "Pentecost"), ("Boże Ciało", "Corpus Christi"), ("Wigilia", "Christmas Eve"),
+    ("Dzień Babci", "Grandmother's Day"), ("Dzień Dziadka", "Grandfather's Day"), ("Walentynki", "Valentine's Day"), ("Dzień Kobiet", "Women's Day"),
+    ("Prima aprilis", "April Fools' Day"), ("Dzień Flagi", "Flag Day"), ("Dzień Matki", "Mother's Day"), ("Dzień Dziecka", "Children's Day"),
+    ("Dzień Ojca", "Father's Day"), ("Zaduszki", "All Souls' Day"), ("Andrzejki", "St Andrew's Eve"), ("Mikołajki", "St Nicholas Day"), ("Sylwester", "New Year's Eve"),
+    ("Tłusty czwartek", "Fat Thursday"), ("Środa Popielcowa", "Ash Wednesday"), ("Niedziela Palmowa", "Palm Sunday"), ("Wielki Czwartek", "Maundy Thursday"),
+    ("Wielki Piątek", "Good Friday"), ("Wielka Sobota", "Holy Saturday"),
+    ("Święta", "Holidays"), ("Święta w Polsce. Działają bez internetu.", "Holidays in Poland. They work without the internet."),
+    ("Usuniesz je na liście obok, jak każdy kalendarz.", "Remove them on the list next to this, like any calendar."),
+    ("Święta są już na liście. Usuń je tam, żeby dodać inne", "Holidays are already on the list. Remove them there to add others"),
+    ("Dni okolicznościowe", "Observances"), ("Na przykład Dzień Matki i Andrzejki", "For example Mother's Day and Valentine's Day"),
+    ("Dodaj święta", "Add holidays"),
+    ("Podaj godzinę, na przykład 17:30", "Enter a time, for example 17:30"), ("Wpisz tytuł wydarzenia", "Enter a title"),
+    ("Nieprawidłowe powtarzanie lub przypomnienie", "Wrong repeat or reminder"), ("Koniec wydarzenia jest przed początkiem", "The event ends before it starts"),
+    ("Nie znaleziono tego wydarzenia. Odśwież kalendarz", "This event was not found. Refresh the calendar"),
+    ("Tej serii nie da się tu przenieść na inny dzień", "This series can't be moved to another day here"), ("Nie ma już tego kalendarza", "This calendar is gone"),
+    ("Wydarzenie zmieniło się gdzie indziej, więc zmiana nie została zapisana", "The event changed elsewhere, so your change was not saved"),
+    ("Serwer nie przyjął wydarzenia (kod {})", "The server refused the event (code {})"), ("Zmiany czekają na wysłanie (kod {})", "Changes are waiting to be sent (code {})"),
+    ("Dodaj wydarzenie", "Add event"), ("Nowe wydarzenie", "New event"), ("Zmień wydarzenie", "Edit event"),
+    ("Początek", "Starts"), ("Koniec", "Ends"), ("Cały dzień", "All day"), ("Powtarzanie", "Repeat"), ("Przypomnienie", "Reminder"), ("Miejsce", "Place"),
+    ("Nie powtarza się", "Does not repeat"), ("Codziennie", "Every day"), ("Co tydzień", "Every week"), ("Co miesiąc", "Every month"), ("Co rok", "Every year"),
+    ("Jak w ustawieniach", "As in settings"), ("W chwili rozpoczęcia", "At the start"), ("5 minut wcześniej", "5 minutes before"), ("15 minut wcześniej", "15 minutes before"),
+    ("30 minut wcześniej", "30 minutes before"), ("Godzinę wcześniej", "1 hour before"), ("Dzień wcześniej", "1 day before"),
+    ("Bez przypomnienia", "No reminder"), ("Tego dnia o 9:00", "That day at 9:00"), ("Dzień wcześniej o 9:00", "The day before at 9:00"),
+    ("Podaj dzień, na przykład {}", "Enter a day, for example {}"), ("Zapis dokończysz na stronie Google w przeglądarce.", "You finish saving on the Google page in the browser."),
+    ("Zmiana obejmie wszystkie powtórzenia.", "The change applies to every occurrence."), ("Usunąć wydarzenie „{}”?", "Delete the event “{}”?"),
+    ("To wydarzenie się powtarza. Usunąć tylko ten jeden termin?\n\nTak: tylko ten termin. Nie: wszystkie powtórzenia.", "This event repeats. Delete only this one date?\n\nYes: only this date. No: every occurrence."),
+    ("Usunąć kalendarz „{}” razem z jego wydarzeniami?\n\nSą tylko na tym komputerze. Tego nie da się cofnąć.", "Delete the calendar “{}” together with its events?\n\nThey are only on this computer. This can't be undone."),
+    ("Docko zapisuje tylko na tym komputerze.", "Docko saves only on this computer."), ("Podepnij konto iCloud…", "Connect an iCloud account…"),
+    ("Kalendarz .ics: zostaje na swoim miejscu, a Docko", "Calendar .ics: the file stays where it is, and Docko"), ("odczytuje go od nowa co 5 minut, tylko do podglądu.", "reads it again every 5 minutes, for viewing only."),
+    ("Zapisane logowanie iCloud .xml: podpina całe konto.", "Saved iCloud login .xml: connects the whole account."), ("To konto iCloud jest już podpięte", "This iCloud account is already connected"),
+    ("W tym pliku nie ma logowania, które da się odczytać na tym komputerze", "This file has no login that can be read on this computer"),
+    ("Większy", "Larger"), ("Mniejszy", "Smaller"), ("Zwykły rozmiar", "Normal size"), ("Usuń z pulpitu", "Remove from desktop"), ("Ustawienia", "Settings"), ("Ustawienia Docko", "Docko settings"),
     ("Ustawienia Windows", "Windows settings"), ("O tym komputerze", "About this PC"), ("Zakończ Docko", "Quit Docko"), ("Otwórz nowe okno", "Open new window"),
     ("Zamknij wszystkie okna", "Close all windows"), ("Zamknij okno", "Close window"), ("Schowaj pasek Windows", "Hide Windows taskbar"), ("Pokaż pasek Windows", "Show Windows taskbar"),
     ("Folder jest pusty", "Folder is empty"), ("Otwórz folder", "Open folder"), ("Otwórz kosz", "Open Recycle Bin"), ("Kosz jest pusty", "Recycle Bin is empty"), ("Opróżnij kosz ({})", "Empty Recycle Bin ({})"),
@@ -306,13 +345,12 @@ const EN: &[(&str, &str)] = &[
     ("Miasto", "City"), ("Krawędź ekranu", "Screen edge"), ("Przypomnienia są domyślnie 10 minut wcześniej;", "Reminders appear 10 minutes before by default;"), ("czas zmienisz w pliku ustawień: przypomnienie_min.", "change it in the settings file: przypomnienie_min."),
     // settings: calendars
     ("Podepnij kalendarz", "Connect a calendar"), ("Podpięte", "Connected"), ("Nie masz jeszcze podpiętych kalendarzy", "No calendars connected yet"), ("Hasła i linki trzyma Windows, nie plik ustawień.", "Passwords and links are kept by Windows, not in a file."),
-    ("Hasło", "Password"), ("Serwer", "Server"), ("Login", "User name"), ("Nazwa", "Name"), ("Nextcloud, inne", "Nextcloud, other"), ("Inny link", "Other link"), ("Plik", "File"),
+    ("Hasło", "Password"), ("Serwer", "Server"), ("Login", "User name"), ("Nazwa", "Name"), ("Inny link", "Other link"), ("Plik", "File"),
     ("Potrzebne jest hasło do aplikacji, nie zwykłe hasło Apple ID.", "Use an app-specific password, not your Apple ID password."), ("Na stronie Apple: Logowanie i ochrona, potem", "On Apple's page: Sign-In and Security, then"), ("Hasła do aplikacji.", "App-Specific Passwords."),
     ("W ustawieniach Kalendarza Google wybierz swój kalendarz,", "In Google Calendar settings choose your calendar,"), ("potem Integrowanie kalendarza i skopiuj", "then Integrate calendar and copy the"), ("Tajny adres w formacie iCal.", "Secret address in iCal format."),
     ("W ustawieniach Outlooka: Kalendarz, Udostępnione kalendarze,", "In Outlook settings: Calendar, Shared calendars,"), ("Opublikuj kalendarz. Skopiuj link ICS.", "Publish a calendar. Copy the ICS link."), ("Każdy, kto zna ten link, widzi kalendarz.", "Anyone with this link can see the calendar."),
     ("Dowolny serwer CalDAV: Nextcloud, Fastmail, Synology i inne.", "Any CalDAV server: Nextcloud, Fastmail, Synology and others."), ("Najlepiej utwórz na nim osobne hasło do aplikacji.", "It's best to create a separate app password there."),
     ("Link do pliku .ics, zaczyna się od https:// albo webcal://", "Link to an .ics file, starts with https:// or webcal://"), ("Na przykład plan zajęć, mecze albo święta.", "For example a timetable, matches or holidays."),
-    ("Plik .ics z dysku. Zostaje na swoim miejscu,", "An .ics file on your disk. It stays where it is"), ("a dock odczytuje go od nowa co 15 minut.", "and Docko reads it again every 15 minutes."),
     ("Uzupełnij pole {}", "Fill in the field: {}"), ("Podpięto, pobieram wydarzenia. Wynik zobaczysz na liście", "Connected, loading events. See the list for the result"), ("Pobieram wydarzenia", "Loading events"),
     ("Pobieram wydarzenia…", "Loading events…"), ("Jeszcze nie pobrano", "Not loaded yet"), ("Wydarzenia: {} • {}", "Events: {} • {}"),
     ("Nie udało się zaszyfrować wydarzeń", "Couldn't encrypt the events"), ("Windows nie zapisał hasła w Menedżerze poświadczeń", "Windows didn't save the password in Credential Manager"),
@@ -387,7 +425,6 @@ const EN: &[(&str, &str)] = &[
     ("Docko instaluje się teraz w folderze Program Files, a ustawienia trzyma osobno. Przenieść je tam?\n\nWindows poprosi o zgodę administratora. Ustawienia, widżety i profile zostaną.", "Docko is now installed in Program Files and keeps its settings separately. Move it there?\n\nWindows will ask for administrator permission. Your settings, widgets and profiles will stay."),
     ("Nie udało się przenieść ustawień: {}\n\nStare zostały na swoim miejscu.", "Couldn't move the settings: {}\n\nThe old ones are still in their place."),
     ("Ta kopia programu nie jest zainstalowana, więc nie ma czego odinstalować.", "This copy isn't installed, so there is nothing to uninstall."),
-   
     // clipboard
     ("Historia schowka", "Clipboard history"), ("Skopiuj tekst lub obraz, a pojawi się tutaj", "Copy text or an image and it shows up here"), ("Wyczyść", "Clear"), ("Wiersze: {}", "Lines: {}"), ("Znaki: {}", "Characters: {}"), ("Obraz", "Image"),
     ("Enter wkleja   •   Delete usuwa   •   Esc zamyka", "Enter pastes   •   Delete removes   •   Esc closes"), ("Ostatnio skopiowane teksty i obrazy. Tylko w pamięci, bez haseł z menedżerów", "Recently copied text and images. In memory only, skips password managers"),

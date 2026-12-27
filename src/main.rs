@@ -6,6 +6,8 @@ mod clip;
 mod config;
 mod desktop;
 mod draw;
+mod edit;
+mod editor;
 mod events;
 mod fetch;
 mod ics;
@@ -14,6 +16,8 @@ mod lang;
 mod live;
 mod names;
 mod gallery;
+mod holidays;
+mod login;
 mod backup;
 mod news;
 mod notice;
@@ -447,7 +451,9 @@ impl Dock {
         }
         if !self.snapshot {
             let e = &self.cfg.extras;
+            events::first_holidays();
             events::tick(e.reminders || e.event || self.cfg.desktop.iter().any(|d| d.widget == "@calendar"));
+            events::settle();
         }
         desktop::sync(&self.cfg, &self.sys, self.scale, self.test, reload);
     }
@@ -487,7 +493,7 @@ impl Dock {
         }
         let (y, m, d, h, min, _) = self.sys.now;
         let today = widgets::days(y, m, d);
-        l.event = e.event.then(|| events::upcoming(today, (h * 60 + min) as i32, 1).pop()).flatten().map(|(e, _)| (e.title.clone(), desktop::when(&e, today)));
+        l.event = e.event.then(|| events::upcoming(today, (h * 60 + min) as i32, 1).pop()).flatten().map(|(e, _)| (tr(&e.title).to_string(), desktop::when(&e, today)));
     }
 
     /// Right after a click or turning the wheel
@@ -510,7 +516,12 @@ impl Dock {
         self.sys.update();
         let (y, m, d, h, min, _) = self.sys.now;
         for (e, col, left) in events::due(widgets::days(y, m, d), (h * 60 + min) as i32, e.reminder_minutes as i32) {
-            let when = format!("{:02}:{:02}, {}", e.from_min / 60, e.from_min % 60, lang::message(&if left == 0 { "teraz".into() } else { format!("za {left} min") }));
+            let when = match left {
+                // a whole day, or an own reminder long before
+                _ if e.from_min < 0 || left > 120 => desktop::when(&e, widgets::days(y, m, d)),
+                0 => format!("{:02}:{:02}, {}", e.from_min / 60, e.from_min % 60, tr("teraz")),
+                _ => format!("{:02}:{:02}, {}", e.from_min / 60, e.from_min % 60, lang::message(&format!("za {left} min"))),
+            };
             notice::show(tr(&e.title), &when, &col, &self.cfg, self.scale, 20_000, self.test);
         }
     }
@@ -2247,6 +2258,7 @@ fn main() -> windows::core::Result<()> {
         panel::register(module.into());
         topbar::register(module.into());
         desktop::register(module.into());
+        editor::register(module.into());
         preview::register(module.into());
         notice::register(module.into());
         clip::register(module.into());
@@ -2293,7 +2305,7 @@ fn main() -> windows::core::Result<()> {
         let hook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_foreground), 0, 0, WINEVENT_OUTOFCONTEXT);
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
-            if panel::field_key(&m) {
+            if panel::field_key(&m) || editor::key(&m) {
                 continue;
             }
             let _ = TranslateMessage(&m);

@@ -22,6 +22,43 @@ pub fn builtin() -> [(String, Widget); 3] {
     [w("@calendar", "Kalendarz", "E787", "Miesiąc i wydarzenia z podpiętych kalendarzy"), w("@clock", "Duży zegar", "E823", "Godzina i data"), w("@computer", "Komputer", "E9D9", "Procesor, pamięć i dysk")]
 }
 
+/// limits of a widget's size
+pub const SMALLEST: f32 = 0.6;
+pub const LARGEST: f32 = 4.0;
+
+/// Resizing by dragging a corner; the opposite corner stays in place
+#[derive(Clone, Copy)]
+struct Sizing {
+    /// size when it started
+    scale: f32,
+    from: POINT,
+    /// the window at the start, in the coordinates from the settings
+    rect: RECT,
+    right: bool,
+    bottom: bool,
+    now: f32,
+}
+
+impl Sizing {
+    fn to(&self, q: POINT) -> f32 {
+        let (w, h) = ((self.rect.right - self.rect.left) as f32, (self.rect.bottom - self.rect.top) as f32);
+        let out = |d: i32, far: bool| if far { d as f32 } else { -d as f32 };
+        // the cursor's way along the diagonal
+        let by = (out(q.x - self.from.x, self.right) * w + out(q.y - self.from.y, self.bottom) * h) / (w * w + h * h).max(1.0);
+        ((self.scale * (1.0 + by) * 50.0).round() / 50.0).clamp(SMALLEST, LARGEST)
+    }
+
+    fn place(&self, (w, h): (i32, i32)) -> POINT {
+        POINT { x: if self.right { self.rect.left } else { self.rect.right - w }, y: if self.bottom { self.rect.top } else { self.rect.bottom - h } }
+    }
+}
+
+/// The corner under the cursor: (right, bottom)
+fn corner(x: i32, y: i32, (w, h): (i32, i32), z: f32) -> Option<(bool, bool)> {
+    let n = (15.0 * z).max(12.0) as i32;
+    ((x < n || x >= w - n) && (y < n || y >= h - n)).then_some((x >= w - n, y >= h - n))
+}
+
 struct Item {
     hwnd: HWND,
     id: String,
@@ -31,12 +68,19 @@ struct Item {
     month: i64,
     /// the day clicked in the calendar
     picked: Option<i64>,
+    /// events on the list that can be changed: (row, address, occurrence)
+    rows: Vec<(usize, String, String)>,
     /// what is drawn
     key: String,
     /// (cursor at the start, window at the start, whether it moved)
     drag: Option<(POINT, POINT, bool)>,
     raised: bool,
+    /// size from the settings
+    scale: f32,
     z: f32,
+    sizing: Option<Sizing>,
+    /// the cursor is over the widget: shows the corner to drag
+    hover: bool,
 }
 
 thread_local!(static ITEMS: RefCell<Vec<Item>> = const { RefCell::new(vec![]) });
@@ -71,7 +115,7 @@ pub fn sync(cfg: &Config, sys: &System, scale: f32, test: bool, reload: bool) {
                 }
                 let ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
                 let Ok(hwnd) = (unsafe { CreateWindowExW(ex, w!("DockWidzet"), w!("Widget"), WS_POPUP, 0, 0, 1, 1, None, None, None, None) }) else { continue };
-                v.push(Item { hwnd, id: d.widget.clone(), canvas: Canvas::new(1, 1), shown, month: 0, picked: None, key: String::new(), drag: None, raised: false, z: 1.0 });
+                v.push(Item { hwnd, id: d.widget.clone(), canvas: Canvas::new(1, 1), shown, month: 0, picked: None, rows: vec![], key: String::new(), drag: None, raised: false, scale: 1.0, z: 1.0, sizing: None, hover: false });
                 unsafe {
                     let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
                     let _ = SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -81,7 +125,8 @@ pub fn sync(cfg: &Config, sys: &System, scale: f32, test: bool, reload: bool) {
             if reload && i.shown.is_some() {
                 i.shown = widgets::load(&d.widget).map(Shown::new);
             }
-            i.z = scale * d.scale;
+            i.scale = d.scale;
+            i.z = scale * i.sizing.map_or(d.scale, |s| s.now);
             i.update(cfg, sys, d, test);
             i.level();
         }
@@ -163,6 +208,7 @@ impl Item {
             w.update(sys);
         }
         let look = format!("{:?} {} {} {} {} {} {} {} {} {test}", cfg.style, cfg.background, cfg.opacity, cfg.border, cfg.accent, cfg.text, cfg.corner_radius, self.z, d.x);
+        let look = format!("{look} {}", self.hover);
         let data = match self.id.as_str() {
             "@calendar" => format!("{y}-{m}-{day} {} {:?} {} {}", self.month, self.picked, events::version(), if events::any() { h * 60 + min } else { 0 }),
             "@clock" => format!("{day} {h}:{min}"),
@@ -240,7 +286,9 @@ impl Item {
                         None => (tr("Najbliższe").into(), events::upcoming(today, (h * 60 + min) as i32, LINES), "Brak nadchodzących wydarzeń"),
                     };
                     c.fill(16.0 * z, 266.0 * z, (w - 32.0) * z, 1.0, 0.0, color(&cfg.text, 45));
-                    c.label(&head, 16.0 * z, 270.0 * z, (w - 32.0) * z, 24.0 * z, 12.0 * z, true, dim);
+                    c.glyph("\u{E710}", (w - 42.0) * z, 270.0 * z, 28.0 * z, 24.0 * z, 12.0 * z, accent);
+                    self.rows = list.iter().enumerate().filter(|(i, (e, _))| !e.resource.is_empty() && (*i < LINES - 1 || list.len() == LINES)).take(LINES).map(|(i, (e, _))| (i, e.resource.clone(), e.key.clone())).collect();
+                    c.label(&head, 16.0 * z, 270.0 * z, (w - 62.0) * z, 24.0 * z, 12.0 * z, true, dim);
                     if list.is_empty() {
                         c.label(tr(none), 16.0 * z, 294.0 * z, (w - 32.0) * z, 24.0 * z, 12.5 * z, false, dim);
                     }
@@ -280,7 +328,12 @@ impl Item {
                 }
             }
         }
-        let p = visible(POINT { x: d.x, y: d.y }, size);
+        if self.hover {
+            for (x, y) in [(10.0, 10.0), (15.0, 10.0), (10.0, 15.0)] {
+                c.fill((w - x) * z, (hh - y) * z, 3.0 * z, 3.0 * z, 1.5 * z, dim);
+            }
+        }
+        let p = visible(self.sizing.map_or(POINT { x: d.x, y: d.y }, |s| s.place(size)), size);
         c.show(self.hwnd, p.x, if test { p.y - 10_000 } else { p.y });
     }
 
@@ -340,10 +393,22 @@ pub fn place(cfg: &Config, scale: f32) -> (i32, i32) {
     (a.right - ((296.0 + (n / rows) as f32 * 290.0) * scale) as i32, a.top + (24.0 * scale) as i32 + n % rows * step + tall)
 }
 
+/// The day chosen in the calendar, otherwise today
+fn chosen_day(hwnd: HWND) -> Option<chrono::NaiveDate> {
+    let (y, m, d, ..) = crate::with(|d| d.sys.now)?;
+    let n = with(hwnd, |i| i.picked)?.unwrap_or(days(y, m, d));
+    let (y, m, d) = date(n);
+    chrono::NaiveDate::from_ymd_opt(y as i32, m as u32, d as u32)
+}
+
 fn menu(hwnd: HWND, id: &str) {
     unsafe {
         let Ok(m) = CreatePopupMenu() else { return };
-        for (i, t) in ["Większy", "Mniejszy", "Usuń z pulpitu", "Ustawienia"].into_iter().enumerate() {
+        if id == "@calendar" {
+            let _ = AppendMenuW(m, MF_STRING, 9, &lang::wide("Dodaj wydarzenie"));
+            let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
+        }
+        for (i, t) in ["Większy", "Mniejszy", "Zwykły rozmiar", "Usuń z pulpitu", "Ustawienia"].into_iter().enumerate() {
             let _ = AppendMenuW(m, MF_STRING, i + 1, &lang::wide(t));
         }
         let mut p = POINT::default();
@@ -353,15 +418,30 @@ fn menu(hwnd: HWND, id: &str) {
         let _ = DestroyMenu(m);
         match cmd {
             1 | 2 => change(id, |v, i| v[i].scale = resized(v[i].scale, if cmd == 1 { 1 } else { -1 })),
-            3 => change(id, |v, i| { v.remove(i); }),
-            4 => crate::panel::open(),
+            3 => change(id, |v, i| v[i].scale = 1.0),
+            4 => change(id, |v, i| { v.remove(i); }),
+            5 => crate::panel::open(),
+            9 => if let Some(d) = chosen_day(hwnd) { crate::editor::add(d) },
             _ => {}
         }
     }
 }
 
 pub fn resized(s: f32, by: i32) -> f32 {
-    ((s * 10.0).round() + by as f32).clamp(6.0, 25.0) / 10.0
+    ((s * 10.0).round() + by as f32).clamp(SMALLEST * 10.0, LARGEST * 10.0) / 10.0
+}
+
+/// Draws again without reading new data
+fn redraw() {
+    crate::with(|d| sync(&d.cfg, &d.sys, d.scale, d.test, false));
+}
+
+/// The window in the coordinates from the settings
+fn bounds(hwnd: HWND) -> RECT {
+    let mut r = RECT::default();
+    unsafe { let _ = GetWindowRect(hwnd, &mut r); }
+    let up = if crate::with(|d| d.test).unwrap_or(false) { 10_000 } else { 0 };
+    RECT { top: r.top + up, bottom: r.bottom + up, ..r }
 }
 
 /// A change made on the desktop: save, refresh and sync with the open settings window
@@ -392,11 +472,27 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         WM_LBUTTONDOWN => {
             let mut r = RECT::default();
             let _ = GetWindowRect(hwnd, &mut r);
-            with(hwnd, |i| i.drag = Some((cursor(), POINT { x: r.left, y: r.top }, false)));
+            let rect = bounds(hwnd);
+            with(hwnd, |i| match corner(lp.0 as i16 as i32, (lp.0 >> 16) as i16 as i32, (i.canvas.w, i.canvas.h), i.z) {
+                Some((right, bottom)) => i.sizing = Some(Sizing { scale: i.scale, from: cursor(), rect, right, bottom, now: i.scale }),
+                None => i.drag = Some((cursor(), POINT { x: r.left, y: r.top }, false)),
+            });
             SetCapture(hwnd);
         }
         WM_MOUSEMOVE => {
             let q = cursor();
+            let changed = with(hwnd, |i| {
+                if let Some(s) = &mut i.sizing {
+                    let now = s.to(q);
+                    return std::mem::replace(&mut s.now, now) != now;
+                }
+                !std::mem::replace(&mut i.hover, true)
+            });
+            if changed == Some(true) {
+                let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
+                let _ = TrackMouseEvent(&mut t);
+                redraw();
+            }
             let to = with(hwnd, |i| {
                 let (from, at, moved) = i.drag.as_mut()?;
                 let (dx, dy) = (q.x - from.x, q.y - from.y);
@@ -406,6 +502,26 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             if let Some(Some(p)) = to {
                 let _ = SetWindowPos(hwnd, None, p.x, p.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             }
+        }
+        WM_LBUTTONUP if with(hwnd, |i| i.sizing.is_some()) == Some(true) => {
+            let done = with(hwnd, |i| (i.id.clone(), i.sizing.take()));
+            let _ = ReleaseCapture();
+            if let Some((id, Some(s))) = done.filter(|d| d.1.is_some_and(|s| s.now != s.scale)) {
+                let r = bounds(hwnd);
+                change(&id, |v, i| (v[i].x, v[i].y, v[i].scale) = (r.left, r.top, s.now));
+            }
+        }
+        0x02A3 /* WM_MOUSELEAVE */ => {
+            with(hwnd, |i| i.hover = false);
+            redraw();
+        }
+        WM_SETCURSOR => {
+            let mut p = POINT::default();
+            let _ = GetCursorPos(&mut p);
+            let _ = ScreenToClient(hwnd, &mut p);
+            let Some(Some((right, bottom))) = with(hwnd, |i| corner(p.x, p.y, (i.canvas.w, i.canvas.h), i.z)) else { return DefWindowProcW(hwnd, msg, wp, lp) };
+            SetCursor(LoadCursorW(None, if right == bottom { IDC_SIZENWSE } else { IDC_SIZENESW }).ok());
+            return LRESULT(1);
         }
         WM_LBUTTONUP => {
             let Some(Some((_, _, moved))) = with(hwnd, |i| i.drag.take()) else { return LRESULT(0) };
@@ -424,6 +540,15 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                         i.month = if x < 44.0 { i.month - 1 } else if x > 228.0 { i.month + 1 } else { 0 };
                         i.picked = None;
                     });
+                } else if y >= 266.0 {
+                    if y < 294.0 && x >= 226.0 {
+                        if let Some(d) = chosen_day(hwnd) {
+                            crate::editor::add(d);
+                        }
+                    } else if let Some(Some((_, url, key))) = with(hwnd, |i| i.rows.iter().find(|r| (y - 294.0) / 24.0 >= r.0 as f32 && (y - 294.0) / 24.0 < r.0 as f32 + 1.0).cloned()) {
+                        crate::editor::change(&url, &key);
+                    }
+                    return LRESULT(0);
                 } else if events::any() {
                     // a second click on the same day returns to the upcoming events
                     let now = crate::with(|d| d.sys.now);
@@ -441,7 +566,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 crate::open(&k);
             }
         }
-        WM_CAPTURECHANGED => { with(hwnd, |i| i.drag = None); }
+        WM_CAPTURECHANGED => { with(hwnd, |i| (i.drag, i.sizing) = (None, None)); }
         WM_RBUTTONUP => {
             if let Some(id) = with(hwnd, |i| i.id.clone()) {
                 menu(hwnd, &id);
@@ -456,6 +581,19 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn corners_change_the_size() {
+        assert_eq!([(3, 3), (270, 3), (3, 395), (270, 395), (100, 3), (100, 200)].map(|p| corner(p.0, p.1, (272, 402), 1.0)),
+            [Some((false, false)), Some((true, false)), Some((false, true)), Some((true, true)), None, None]);
+        let s = Sizing { scale: 1.0, from: POINT { x: 372, y: 502 }, rect: RECT { left: 100, top: 100, right: 372, bottom: 502 }, right: true, bottom: true, now: 1.0 };
+        assert_eq!((s.to(POINT { x: 644, y: 904 }), s.to(POINT { x: 372, y: 502 }), s.to(POINT { x: 0, y: 0 }), s.to(POINT { x: 9000, y: 9000 })), (2.0, 1.0, SMALLEST, LARGEST));
+        // the opposite corner stays in place
+        let left = Sizing { from: POINT { x: 100, y: 502 }, right: false, ..s };
+        assert_eq!(left.to(POINT { x: -172, y: 904 }), 2.0);
+        assert_eq!((left.place((544, 804)), s.place((544, 804))), (POINT { x: -172, y: 100 }, POINT { x: 100, y: 100 }));
+        assert_eq!((resized(1.0, 1), resized(1.24, 1), resized(4.0, 1), resized(0.6, -1)), (1.1, 1.3, 4.0, 0.6));
+    }
 
     #[test]
     fn months() {

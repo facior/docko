@@ -1,4 +1,5 @@
 import { look, readStyles, readIssue, writeStyle, fileName, TITLE } from "./style.mjs";
+import { readNotes } from "./notes.mjs";
 
 const REPO = "https://github.com/facior/docko";
 const API = "https://api.github.com/repos/facior/docko/issues?labels=style&state=open&per_page=30&page=";
@@ -191,6 +192,34 @@ async function load() {
 }
 $("more").addEventListener("click", load);
 load();
+
+// patch notes: the newest version is open
+async function loadNotes() {
+  try {
+    const r = await fetch("https://api.github.com/repos/facior/docko/releases?per_page=10", { headers: { Accept: "application/vnd.github+json" }, credentials: "omit" });
+    if (!r.ok) throw new Error(r.status);
+    const list = (await r.json()).filter((v) => !v.draft && !v.prerelease);
+    if (!list.length) throw new Error("empty");
+    $("versions").replaceChildren(...list.map((v, i) => {
+      const { points, text } = readNotes(v.body), d = el("details"), s = el("summary"), time = el("time", "", new Date(v.published_at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }));
+      time.dateTime = v.published_at;
+      s.append(el("h3", "", v.tag_name.replace(/^v/, "")), time);
+      d.append(s);
+      if (text) d.append(el("p", "", text));
+      if (points.length) {
+        const ul = el("ul");
+        ul.append(...points.map((p) => el("li", "", p)));
+        d.append(ul);
+      }
+      d.open = i === 0;
+      return d;
+    }));
+    $("notes-status").textContent = "";
+  } catch {
+    $("notes-status").textContent = "The patch notes could not be loaded right now. You can read them on GitHub.";
+  }
+}
+loadNotes();
 
 // publishing
 let mine = [];

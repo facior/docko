@@ -25,9 +25,13 @@ A light, native dock for Windows that you can customize completely. Written in R
 
 **Widgets**
 - On the dock or on the desktop: clock, calendar, computer status, weather, music, volume and more
+- Drag a corner of a desktop widget to make it larger or smaller
 - Your own widgets with charts, colors and live data, made in the settings or as small text files
 
 **Calendars**
+- Add, change and delete events in the desktop calendar: on iCloud and CalDAV accounts, or in a calendar kept only on your computer
+- For Google, Docko opens the filled-in event on the Google page. `.ics` links are read only
+- Polish holidays and observances, if you want them
 - iCloud, Google, Outlook, Nextcloud and other CalDAV servers, `.ics` links and files
 - Reminders before events
 

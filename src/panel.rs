@@ -7,6 +7,7 @@ use crate::draw::{Canvas, Image};
 use crate::events::{self, Account, Kind};
 use crate::fetch;
 use crate::lang::{self, tr};
+use crate::login;
 use crate::setup;
 use crate::gallery::{self, Shared};
 use crate::themes::{self, Theme};
@@ -228,13 +229,16 @@ struct Source {
     help: [&'static str; 3],
     page: &'static str,
 }
-const SOURCES: [Source; 6] = [
+/// place of the holidays in SOURCES
+const HOLIDAYS: usize = 6;
+const SOURCES: [Source; 7] = [
     Source { kind: Kind::Icloud, name: "iCloud", fields: &["Apple ID", "Hasło"], page: "https://account.apple.com/account/manage", help: ["Potrzebne jest hasło do aplikacji, nie zwykłe hasło Apple ID.", "Na stronie Apple: Logowanie i ochrona, potem", "Hasła do aplikacji."] },
     Source { kind: Kind::Google, name: "Google", fields: &["Link"], page: "https://calendar.google.com/calendar/u/0/r/settings", help: ["W ustawieniach Kalendarza Google wybierz swój kalendarz,", "potem Integrowanie kalendarza i skopiuj", "Tajny adres w formacie iCal."] },
     Source { kind: Kind::Outlook, name: "Outlook", fields: &["Link"], page: "https://outlook.live.com/calendar/0/options/calendar/SharedCalendars", help: ["W ustawieniach Outlooka: Kalendarz, Udostępnione kalendarze,", "Opublikuj kalendarz. Skopiuj link ICS.", "Każdy, kto zna ten link, widzi kalendarz."] },
-    Source { kind: Kind::Caldav, name: "Nextcloud, inne", fields: &["Serwer", "Login", "Hasło"], page: "", help: ["Dowolny serwer CalDAV: Nextcloud, Fastmail, Synology i inne.", "Najlepiej utwórz na nim osobne hasło do aplikacji.", ""] },
+    Source { kind: Kind::Caldav, name: "Nextcloud", fields: &["Serwer", "Login", "Hasło"], page: "", help: ["Dowolny serwer CalDAV: Nextcloud, Fastmail, Synology i inne.", "Najlepiej utwórz na nim osobne hasło do aplikacji.", ""] },
     Source { kind: Kind::Link, name: "Inny link", fields: &["Link"], page: "", help: ["Link do pliku .ics, zaczyna się od https:// albo webcal://", "Na przykład plan zajęć, mecze albo święta.", ""] },
-    Source { kind: Kind::File, name: "Plik", fields: &[], page: "", help: ["Plik .ics z dysku. Zostaje na swoim miejscu,", "a dock odczytuje go od nowa co 15 minut.", ""] },
+    Source { kind: Kind::File, name: "Plik", fields: &[], page: "", help: ["Kalendarz .ics: zostaje na swoim miejscu, a Docko", "odczytuje go od nowa co 5 minut, tylko do podglądu.", "Zapisane logowanie iCloud .xml: podpina całe konto."] },
+    Source { kind: Kind::Holidays, name: "Święta", fields: &[], page: "", help: ["Święta w Polsce. Działają bez internetu.", "Usuniesz je na liście obok, jak każdy kalendarz.", ""] },
 ];
 /// fields of the widget editor
 const FIELDS: [(&str, i32); 5] = [("Nazwa", 40), ("Tekst", 80), ("Podpis", 80), ("Dalej", 240), ("Odnośnik", 300)];
@@ -294,6 +298,8 @@ enum Act {
     DataFolder,
     Restore,
     CalKind(usize),
+    /// the switch of the holidays
+    CalSwitch,
     CalConnect,
     CalPage,
     CalColor(usize),
@@ -428,6 +434,8 @@ struct Panel {
     on_desk: bool,
     /// the kind chosen on the Calendars tab (index in SOURCES)
     source: usize,
+    /// holidays with the days that are not free from work
+    all_days: bool,
     autostart: bool,
     /// the calendar state that is drawn
     cal_seen: u32,
@@ -566,8 +574,13 @@ impl Panel {
                 }
             }
             T_CAL => {
+                let step = (COL + 6.0) / 4.0;
                 for i in 0..SOURCES.len() {
-                    add(Act::CalKind(i), X + (i % 3) as f32 * 127.0, TOP + (i / 3) as f32 * 36.0, 124.0, 30.0);
+                    add(Act::CalKind(i), X + (i % 4) as f32 * step, TOP + (i / 4) as f32 * 36.0, step - 6.0, 30.0);
+                }
+                if self.source == HOLIDAYS {
+                    // under the name of the calendar
+                    add(Act::CalSwitch, X, TOP + 76.0 + ROW, COL, ROW);
                 }
                 let page = !SOURCES[self.source].page.is_empty();
                 add(Act::CalConnect, X, TOP + VIEW + 14.0, if page { 183.0 } else { COL }, 38.0);
@@ -901,7 +914,10 @@ impl Panel {
                 fetch::check(a)?;
             }
         }
-        let a = Account { id: String::new(), kind: s.kind, name: if name.is_empty() { s.name.into() } else { name }, color: String::new(), server: server, user: get("Apple ID") + &get("Login"), file: String::new() };
+        let a = Account { id: String::new(), kind: s.kind, name: if name.is_empty() { tr(s.name).into() } else { name }, color: String::new(), server: server, user: get("Apple ID") + &get("Login"), file: String::new(), all: self.all_days };
+        if a.kind == Kind::Holidays && events::has(&a, "") {
+            return Err("Święta są już na liście. Usuń je tam, żeby dodać inne".into());
+        }
         Ok((a, link + &get("Hasło")))
     }
 
@@ -1214,14 +1230,15 @@ impl Panel {
             T_CAL => {
                 title("Podepnij kalendarz", X, TITLE);
                 let src = &SOURCES[self.source];
-                card(X, TOP + 76.0, COL, src.fields.len() + 1, ROW);
+                let rows = if self.source == HOLIDAYS { 2 } else { src.fields.len() + 1 };
+                card(X, TOP + 76.0, COL, rows, ROW);
                 for (i, n) in std::iter::once(&"Nazwa").chain(src.fields).enumerate() {
                     let y = TOP + 76.0 + i as f32 * ROW;
                     label(n, X + 12.0, y, 76.0, ROW, 13.0, true, TEXT);
                     field(i, X + 84.0, y + 6.0, COL - 96.0);
                 }
-                let y = TOP + 84.0 + (src.fields.len() + 1) as f32 * ROW;
-                let safe = if src.kind == Kind::File { "" } else { "Hasła i linki trzyma Windows, nie plik ustawień." };
+                let y = TOP + 84.0 + rows as f32 * ROW;
+                let safe = if [Kind::File, Kind::Holidays].contains(&src.kind) { "" } else { "Hasła i linki trzyma Windows, nie plik ustawień." };
                 for (i, t) in src.help.iter().filter(|t| !t.is_empty()).chain([&safe]).enumerate() {
                     if y + i as f32 * 20.0 < TOP + VIEW - 8.0 {
                         label(t, X + 2.0, y + i as f32 * 20.0, COL, 20.0, 12.0, false, DIM);
@@ -1235,7 +1252,7 @@ impl Panel {
                     if y > TOP + 1.0 {
                         fill(X2 + 1.0, y, COL - 2.0, 1.0, 0.0, BORDER);
                     }
-                    raw(&a.name, X2 + 46.0, y + 4.0, COL - 96.0, 20.0, 13.0, true, TEXT);
+                    raw(if a.kind == Kind::Holidays { tr(&a.name) } else { &a.name }, X2 + 46.0, y + 4.0, COL - 96.0, 20.0, 13.0, true, TEXT);
                     label(&lang::message(state), X2 + 46.0, y + 22.0, COL - 96.0, 18.0, 11.5, false, if *bad { RED } else { DIM });
                 }
                 bar(1, X2, list.len());
@@ -1776,6 +1793,14 @@ impl Panel {
                     center(SOURCES[i].name, k, 12.5, on, if on { ink(accent) } else { TEXT });
                     round = 15.0;
                 }
+                Act::CalSwitch => {
+                    let on = self.all_days;
+                    label("Dni okolicznościowe", k.x + 12.0, k.y + 3.0, k.w - 72.0, 21.0, 13.0, true, TEXT);
+                    label("Na przykład Dzień Matki i Andrzejki", k.x + 12.0, k.y + 21.0, k.w - 72.0, 18.0, 11.5, false, DIM);
+                    let x = k.x + k.w - 54.0;
+                    fill(x, k.y + 10.5, 42.0, 23.0, 11.5, if on { accent } else { base });
+                    fill(x + if on { 22.0 } else { 3.0 }, k.y + 13.5, 17.0, 17.0, 8.5, 0xffffffff);
+                }
                 Act::CalColor(i) => {
                     if let Some((a, ..)) = events::overview().get(i) {
                         let r = if hot { 8.0 } else { 7.0 };
@@ -1830,6 +1855,7 @@ impl Panel {
                         Act::ProfileUse(_) => "Przełącz",
                         Act::Cancel | Act::OwnCancel => "Anuluj",
                         Act::CalConnect if SOURCES[self.source].kind == Kind::File => "Wybierz plik i podepnij",
+                        Act::CalConnect if self.source == HOLIDAYS => "Dodaj święta",
                         Act::CalConnect => "Podepnij",
                         Act::CalPage => "Otwórz stronę",
                         Act::CalSync => "Odśwież teraz",
@@ -2475,7 +2501,8 @@ fn run(hwnd: HWND, act: Act) {
         Act::CalConnect => {
             let Some(r) = with(|p| p.account()) else { return };
             let r = match r {
-                Ok((mut a, _)) if a.kind == Kind::File => match pick(hwnd, "Kalendarz", "*.ics", "Wybierz plik kalendarza") {
+                Ok((mut a, _)) if a.kind == Kind::File => match pick(hwnd, "Kalendarz", "*.ics;*.xml", "Wybierz plik kalendarza") {
+                    Some(f) if f.to_lowercase().ends_with(".xml") => login::connect(&f, if a.name == tr("Plik") { "iCloud".into() } else { a.name }),
                     Some(f) => {
                         a.file = f;
                         events::connect(a, "")
@@ -2489,7 +2516,11 @@ fn run(hwnd: HWND, act: Act) {
         }
         Act::CalRemove(i) => {
             let Some((a, ..)) = events::overview().into_iter().nth(i) else { return };
-            if ask(hwnd, &format!("Odpiąć kalendarz „{}”?\n\nWydarzenia zostaną na koncie lub w pliku. Docko usunie tylko swoją kopię i zapisane hasło lub link.", a.name)) {
+            let local = a.kind == Kind::Local && !events::local().is_empty();
+            if local && !ask(hwnd, &format!("Usunąć kalendarz „{}” razem z jego wydarzeniami?\n\nSą tylko na tym komputerze. Tego nie da się cofnąć.", a.name)) {
+                return;
+            }
+            if local || ask(hwnd, &format!("Odpiąć kalendarz „{}”?\n\nWydarzenia zostaną na koncie lub w pliku. Docko usunie tylko swoją kopię i zapisane hasło lub link.", a.name)) {
                 events::remove(&a.id);
                 with(|p| p.paint());
             }
@@ -2722,6 +2753,10 @@ fn run(hwnd: HWND, act: Act) {
                     p.source = i;
                     p.note.clear();
                     p.calendar_fields(&name);
+                    p.paint();
+                }
+                Act::CalSwitch => {
+                    p.all_days = !p.all_days;
                     p.paint();
                 }
                 Act::CalColor(i) => {
@@ -3098,6 +3133,10 @@ fn pick_file(hwnd: HWND) -> Option<String> {
 }
 
 fn pick(hwnd: HWND, kind: &str, mask: &str, title: &str) -> Option<String> {
+    // only in a build made for testing: no window on the screen
+    if let Some(f) = option_env!("DOCKO_BUILD_PICK") {
+        return Some(f.into());
+    }
     let (filter, title) = (HSTRING::from(format!("{}\0{mask}\0", tr(kind))), lang::wide(title));
     let (filter, title) = (PCWSTR(filter.as_ptr()), PCWSTR(title.as_ptr()));
     let mut buf = [0u16; 1024];
@@ -3291,6 +3330,18 @@ pub fn register(module: HINSTANCE) {
     }
 }
 
+/// Settings on the page for connecting calendars
+pub fn open_calendars() {
+    open();
+    with(|p| {
+        p.tab = T_CAL;
+        p.scroll = [0.0; 2];
+        p.edit = None;
+        p.enter();
+        p.paint();
+    });
+}
+
 pub fn open() {
     if let Some(h) = with(|p| p.hwnd) {
         unsafe { let _ = SetForegroundWindow(h); }
@@ -3315,7 +3366,7 @@ pub fn open() {
         PANEL.with(|p| {
             *p.borrow_mut() = Some(Panel {
                 hwnd, cfg, tab: 0, scale, canvas: Canvas::new(w, h), wall: wallpaper((PREVIEW.2 * scale) as i32, (PREVIEW.3 * scale) as i32), seen: None, capture: None, controls: vec![], hot: None, focus: None, drag: None, scroll: [0.0; 2], news: vec![], state: crate::update::state(),
-                order: vec![], own: None, open: vec![], icons: HashMap::new(), names: HashMap::new(), note: error_note(), good: false, widgets: vec![], themes: vec![], gallery: vec![], loading: false, profiles: vec![], picked: vec![], offer: vec![], edit: None, on_desk: false, source: 0, autostart: setup::autostart(), cal_seen: 0, fields: vec![], last_field: 0,
+                order: vec![], own: None, open: vec![], icons: HashMap::new(), names: HashMap::new(), note: error_note(), good: false, widgets: vec![], themes: vec![], gallery: vec![], loading: false, profiles: vec![], picked: vec![], offer: vec![], edit: None, on_desk: false, source: 0, all_days: false, autostart: setup::autostart(), cal_seen: 0, fields: vec![], last_field: 0,
                 font: CreateFontW((-13.5 * scale) as i32, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, w!("Segoe UI")),
             })
         });

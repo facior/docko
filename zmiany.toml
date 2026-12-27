@@ -2,6 +2,26 @@
 # pl and en must have the same number of points.
 
 [[version]]
+number = "0.4.1"
+date = "2026-12-27"
+pl = [
+  "Dodawanie, zmiana i usuwanie wydarzeń prosto z kalendarza na pulpicie: iCloud, Nextcloud i własny kalendarz Docko",
+  "Polskie święta w kalendarzu; po polsku pojawiają się same, a usuniesz je jednym kliknięciem",
+  "Przypomnienia ustawione w samym wydarzeniu",
+  "Dock na każdym monitorze jest włączony od początku",
+  "Podpinanie konta iCloud z pliku z zapisanym logowaniem",
+  "Rozmiar widżetu na pulpicie zmienisz, ciągnąc za jego róg, nawet do 400%",
+]
+en = [
+  "Add, change and delete events right in the desktop calendar: iCloud, Nextcloud and Docko's own calendar",
+  "Polish holidays in the calendar; they appear on their own in Polish and go away with one click",
+  "Reminders set in the event itself",
+  "The dock on every monitor is on from the start",
+  "Connect an iCloud account from a file with a saved login",
+  "Drag a corner of a desktop widget to change its size, up to 400%",
+]
+
+[[version]]
 number = "0.4.0"
 date = "2026-12-27"
 pl = [

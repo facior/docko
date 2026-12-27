@@ -196,7 +196,7 @@ pub struct Extras {
 impl Default for Extras {
     fn default() -> Self {
         Self {
-            window_previews: true, drag_and_drop: true, folder_list: true, hotkey: true, reminders: true, reminder_minutes: 10, second_monitor: false,
+            window_previews: true, drag_and_drop: true, folder_list: true, hotkey: true, reminders: true, reminder_minutes: 10, second_monitor: true,
             tray_button: true, recycle_bin: false, music: false, volume: false, event: false, weather: false, city: String::new(),
             follow_windows_theme: false, badges: true, timer: false, window_layout: false, layout_with_profile: false, second_monitor_layout: String::new(), updates: false,
             auto_games: false, games_profile: String::new(), auto_hours: false, hours_profile: String::new(), hours_from: 480, hours_to: 960, previous_profile: String::new(), wallpaper_colors: false, docks: vec![],
@@ -438,7 +438,7 @@ pub fn limit(mut c: Config) -> Config {
     c.extras.docks.truncate(3);
     c.desktop.truncate(30);
     for d in &mut c.desktop {
-        d.scale = if d.scale.is_finite() { d.scale.clamp(0.6, 2.5) } else { 1.0 };
+        d.scale = if d.scale.is_finite() { d.scale.clamp(crate::desktop::SMALLEST, crate::desktop::LARGEST) } else { 1.0 };
     }
     c
 }
