@@ -253,6 +253,36 @@ unsafe extern "system" fn collect(h: HWND, l: LPARAM) -> BOOL {
 }
 
 /// Windows that the taskbar would show.
+/// Title of a window that a person sees as an app; None for the rest
+unsafe fn app_title(h: HWND) -> Option<String> {
+    let ex = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
+    let owned = GetWindow(h, GW_OWNER).is_ok_and(|o| !o.is_invalid());
+    let app_window = ex & WS_EX_APPWINDOW.0 != 0;
+    if !IsWindowVisible(h).as_bool() || (!app_window && (owned || ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0)) {
+        return None;
+    }
+    let mut cloaked = 0u32;
+    let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut _ as _, 4);
+    let mut t = [0u16; 256];
+    (cloaked == 0 && GetWindowTextW(h, &mut t) != 0).then(|| wide(&t))
+}
+
+/// App windows of other programs, without looking up what they are
+pub fn shown() -> Vec<isize> {
+    let mut all: Vec<HWND> = vec![];
+    unsafe {
+        let _ = EnumWindows(Some(collect), LPARAM(&mut all as *mut _ as isize));
+        all.into_iter()
+            .filter(|h| {
+                let mut pid = 0;
+                GetWindowThreadProcessId(*h, Some(&mut pid));
+                pid != std::process::id() && app_title(*h).is_some()
+            })
+            .map(|h| h.0 as isize)
+            .collect()
+    }
+}
+
 pub fn windows(cache: &[Win]) -> Vec<Win> {
     let mut all: Vec<HWND> = vec![];
     unsafe {
@@ -260,24 +290,13 @@ pub fn windows(cache: &[Win]) -> Vec<Win> {
         let mut out: Vec<Win> = all
             .into_iter()
             .filter_map(|h| {
-                let ex = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
-                let owned = GetWindow(h, GW_OWNER).is_ok_and(|o| !o.is_invalid());
-                let app_window = ex & WS_EX_APPWINDOW.0 != 0;
-                if !IsWindowVisible(h).as_bool() || (!app_window && (owned || ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0)) {
-                    return None;
-                }
-                let mut cloaked = 0u32;
-                let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut _ as _, 4);
-                let mut t = [0u16; 256];
-                if cloaked != 0 || GetWindowTextW(h, &mut t) == 0 {
-                    return None;
-                }
+                let title = app_title(h)?;
                 let hwnd = h.0 as isize;
                 let app = match cache.iter().find(|w| w.hwnd == hwnd) {
                     Some(w) => w.app.clone(),
                     None => app_of(h)?,
                 };
-                Some(Win { hwnd, title: wide(&t), app })
+                Some(Win { hwnd, title, app })
             })
             .collect();
         // a fixed order that doesn't depend on which window is in front

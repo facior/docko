@@ -2,6 +2,16 @@
 # pl and en must have the same number of points.
 
 [[version]]
+number = "0.4.2"
+date = "2026-12-27"
+pl = [
+  "Program uruchomiony z szukajki (Ctrl+Alt+F) otwiera się na wierzchu, a nie pod innymi oknami",
+]
+en = [
+  "An app launched from search (Ctrl+Alt+F) opens on top instead of under other windows",
+]
+
+[[version]]
 number = "0.4.1"
 date = "2026-12-27"
 pl = [

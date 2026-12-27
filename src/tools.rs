@@ -108,7 +108,10 @@ pub fn run(i: usize, cfg: &Config, s: f32, test: bool) {
     unsafe {
         if let Ok(h) = FindWindowW(w!("DockNarzedzie"), None) {
             let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
-            return;
+            // without a title it is hidden and only waits for the app it launched
+            if GetWindowTextLengthW(h) != 0 {
+                return;
+            }
         }
         let Ok(exe) = std::env::current_exe() else { return };
         let mut c = std::process::Command::new(exe);
@@ -922,6 +925,14 @@ fn search(cfg: Config, module: HINSTANCE, test: bool) {
         }
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
+            // someone types before the new app is ready: the keyboard goes back to the previous window
+            if m.message == WM_KEYDOWN && WAIT.with_borrow(|w| w.is_some()) {
+                let held = [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN].contains(&VIRTUAL_KEY(m.wParam.0 as u16));
+                if !held && m.lParam.0 & (1 << 30) == 0 {
+                    let _ = DestroyWindow(hwnd);
+                }
+                continue;
+            }
             if m.message == WM_KEYDOWN && key(hwnd, VIRTUAL_KEY(m.wParam.0 as u16)) {
                 continue;
             }
@@ -997,11 +1008,46 @@ fn command(what: What) {
     }
 }
 
+/// How long the hidden search window waits for the launched app
+const PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);
+const WAITING: usize = 7;
+
+// since when it waits, and the windows from before the launch
+thread_local!(static WAIT: RefCell<Option<(std::time::Instant, Vec<isize>)>> = const { RefCell::new(None) });
+
+/// Opens the app and keeps the foreground until its window appears. If the search window closed at once, Windows would
+/// give the foreground back to the previous app, and the new window would open under it.
+fn open_in_front(hwnd: HWND, target: &str) {
+    unsafe {
+        WAIT.set(Some((std::time::Instant::now(), crate::apps::shown())));
+        let _ = SetWindowPos(hwnd, None, -32000, -32000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        let _ = SetWindowTextW(hwnd, w!(""));
+        // an app that is already running shows its own window
+        let _ = AllowSetForegroundWindow(ASFW_ANY);
+        crate::open(target);
+        SetTimer(Some(hwnd), WAITING, 40, None);
+    }
+}
+
+/// The first new window goes to the front
+fn wait(hwnd: HWND) {
+    let Some(Some((since, old))) = WAIT.with_borrow(|w| Some(w.clone())) else { return };
+    let new = crate::apps::shown().into_iter().find(|h| !old.contains(h));
+    unsafe {
+        if let Some(h) = new {
+            let _ = SetForegroundWindow(HWND(h as _));
+        }
+        if (new.is_some() || since.elapsed() > PATIENCE) && IsWindow(Some(hwnd)).as_bool() {
+            let _ = DestroyWindow(hwnd);
+        }
+    }
+}
+
 fn launch(hwnd: HWND) {
     let Some(Some((h, test))) = find(|f| f.hits.get(f.sel).map(|h| (h.clone(), f.test))) else { return };
     match h.what {
         _ if test => { let _ = std::fs::write(crate::config::path().with_file_name("narzedzie.txt"), format!("{:?} {}", h.what, h.target)); }
-        What::App | What::File => crate::open(&h.target),
+        What::App | What::File => return open_in_front(hwnd, &h.target),
         What::Sum => { copy(&h.target, false); }
         // only after the window closes, because it may still ask
         What::Command(_) | What::Profile(_) => LATER.with(|l| l.set(Some(h.what))),
@@ -1067,6 +1113,7 @@ unsafe extern "system" fn search_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
                 let _ = SetFocus(Some(e));
             }
         }
+        WM_TIMER if wp.0 == WAITING => wait(hwnd),
         WM_ACTIVATE if wp.0 & 0xffff == 0 && find(|f| f.test) == Some(false) => { let _ = DestroyWindow(hwnd); }
         WM_DESTROY => PostQuitMessage(0),
         _ => return DefWindowProcW(hwnd, msg, wp, lp),
