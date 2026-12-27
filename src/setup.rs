@@ -3,10 +3,11 @@
 use crate::{events, taskbar};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use windows::core::{w, Interface, HSTRING, PCWSTR, PWSTR};
+use windows::core::{w, Interface, BSTR, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::*;
 use windows::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_DELAY_UNTIL_REBOOT};
-use windows::Win32::System::{Com::*, Registry::*, Threading::*};
+use windows::Win32::Security::{Authorization::ConvertSidToStringSidW, GetTokenInformation, TokenUser, TOKEN_QUERY, TOKEN_USER};
+use windows::Win32::System::{Com::*, Registry::*, TaskScheduler::*, Threading::*, Variant::VARIANT};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -43,21 +44,126 @@ fn command(exe: &Path) -> String {
     format!("\"{}\"", exe.display())
 }
 
+/// Says that Windows started the program, not the user
+pub const LOGON: &str = "--po-zalogowaniu";
+
+fn sid() -> Option<String> {
+    unsafe {
+        let mut token = HANDLE::default();
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).ok()?;
+        let mut b = [0u64; 32];
+        let mut n = 0;
+        let r = GetTokenInformation(token, TokenUser, Some(b.as_mut_ptr() as _), size_of_val(&b) as u32, &mut n);
+        let _ = CloseHandle(token);
+        r.ok()?;
+        let mut p = PWSTR::null();
+        ConvertSidToStringSidW((*(b.as_ptr() as *const TOKEN_USER)).User.Sid, &mut p).ok()?;
+        let s = p.to_string().ok();
+        let _ = LocalFree(Some(HLOCAL(p.0 as _)));
+        s
+    }
+}
+
+/// The task that starts the dock right after signing in. Windows goes through the Run key only after about half a minute.
+/// Tasks are shared by the whole computer, so every user has their own name.
+fn task_name(sid: &str) -> String {
+    format!("Docko {sid}")
+}
+
+fn task_xml(exe: &Path, sid: &str) -> String {
+    let safe = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    // priority 4 is the normal one; the default for tasks is lower and the launched apps would inherit it
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+<Triggers><LogonTrigger><Enabled>true</Enabled><UserId>{sid}</UserId></LogonTrigger></Triggers>
+<Principals><Principal id="A"><UserId>{sid}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>4</Priority></Settings>
+<Actions Context="A"><Exec><Command>{}</Command><Arguments>{LOGON}</Arguments></Exec></Actions>
+</Task>"#,
+        safe(&exe.display().to_string())
+    )
+}
+
+fn tasks() -> windows::core::Result<ITaskFolder> {
+    unsafe {
+        let s: ITaskService = CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER)?;
+        let no = VARIANT::default();
+        s.Connect(&no, &no, &no, &no)?;
+        s.GetFolder(&BSTR::from("\\"))
+    }
+}
+
+fn add_task(name: &str, xml: &str) -> windows::core::Result<()> {
+    let no = VARIANT::default();
+    unsafe { tasks()?.RegisterTask(&BSTR::from(name), &BSTR::from(xml), TASK_CREATE_OR_UPDATE.0, &no, &no, TASK_LOGON_INTERACTIVE_TOKEN, &no).map(|_| ()) }
+}
+
+/// Is there a working task that starts this file
+fn has_task(name: &str, exe: &Path) -> bool {
+    let read = || unsafe {
+        let t = tasks()?.GetTask(&BSTR::from(name))?;
+        Ok::<_, windows::core::Error>(t.Enabled()?.as_bool() && t.Xml()?.to_string().to_lowercase().contains(&format!("<command>{}</command>", exe.display().to_string().replace('&', "&amp;")).to_lowercase()))
+    };
+    read().unwrap_or(false)
+}
+
+fn remove_task(name: &str) {
+    if let Ok(f) = tasks() {
+        unsafe { let _ = f.DeleteTask(&BSTR::from(name), 0); }
+    }
+}
+
+/// Is this program in the Run key and not turned off in Task Manager
+fn in_run_key(me: &Path) -> bool {
+    read_text(RUN, w!("Docko")).is_some_and(|c| starts(&c, me)) && !read(APPROVED, w!("Docko")).is_some_and(|b| b.first().is_some_and(|b| b & 1 == 1))
+}
+
+/// Does this command from the Run key start this file
+fn starts(line: &str, exe: &Path) -> bool {
+    let plain = command(exe);
+    line.eq_ignore_ascii_case(&plain) || line.eq_ignore_ascii_case(&format!("{plain} {LOGON}"))
+}
+
 /// Does this program start with Windows
 pub fn autostart() -> bool {
-    let me = command(&std::env::current_exe().unwrap_or_default());
-    read_text(RUN, w!("Docko")).is_some_and(|c| c.eq_ignore_ascii_case(&me)) && !read(APPROVED, w!("Docko")).is_some_and(|b| b.first().is_some_and(|b| b & 1 == 1))
+    let me = std::env::current_exe().unwrap_or_default();
+    in_run_key(&me) || sid().is_some_and(|s| has_task(&task_name(&s), &me))
 }
 
 pub fn set_autostart(on: bool) -> Result<(), String> {
+    let me = std::env::current_exe().map_err(|e| e.to_string())?;
+    let name = sid().map(|s| (task_name(&s), s));
+    let task = on && name.as_ref().is_some_and(|(n, s)| add_task(n, &task_xml(&me, s)).is_ok());
+    if !on {
+        name.iter().for_each(|(n, _)| remove_task(n));
+    }
     unsafe {
         let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, APPROVED, w!("Docko"));
-        if on {
-            write(HKEY_CURRENT_USER, RUN, w!("Docko"), &command(&std::env::current_exe().map_err(|e| e.to_string())?))
-        } else {
-            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, w!("Docko"));
-            Ok(())
+        if on && !task {
+            // later than the task, but it works everywhere
+            return write(HKEY_CURRENT_USER, RUN, w!("Docko"), &format!("{} {LOGON}", command(&me)));
         }
+        let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, w!("Docko"));
+    }
+    Ok(())
+}
+
+/// Versions up to 0.4.2 used the Run key. Only moves what the user has turned on.
+pub fn faster_start() {
+    let me = std::env::current_exe().unwrap_or_default();
+    if in_run_key(&me) && read_text(RUN, w!("Docko")).is_some_and(|c| c.eq_ignore_ascii_case(&command(&me))) {
+        let _ = set_autostart(true);
+    }
+}
+
+/// Right after signing in the dock may be faster than the Windows taskbar, which it has to hide
+pub fn wait_for_taskbar() {
+    for _ in 0..150 {
+        if unsafe { FindWindowW(w!("Shell_TrayWnd"), None) }.is_ok() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(200));
     }
 }
 
@@ -396,7 +502,7 @@ pub fn uninstall(quiet: bool) -> Result<(), String> {
     }
     crate::names::rename_files(&crate::config::home());
     taskbar::restore();
-    if read_text(RUN, w!("Docko")).is_some_and(|c| c.eq_ignore_ascii_case(&command(&me))) {
+    if autostart() || read_text(RUN, w!("Docko")).is_some_and(|c| starts(&c, &me)) {
         let _ = set_autostart(false);
     }
     let home = crate::config::home();
@@ -456,6 +562,39 @@ mod tests {
         let d = std::env::temp_dir().join(format!("docko-test-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn windows_accepts_the_start_task() {
+        unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
+        let no = VARIANT::default();
+        let xml = task_xml(Path::new(r"C:\Zażółć & <gęś>\docko.exe"), &sid().unwrap());
+        // only checks, nothing is saved
+        let r = unsafe { tasks().unwrap().RegisterTask(&BSTR::from("Docko test"), &BSTR::from(xml), TASK_VALIDATE_ONLY.0, &no, &no, TASK_LOGON_INTERACTIVE_TOKEN, &no) };
+        // with this flag there is no task to return
+        assert!(r.as_ref().err().is_none_or(|e| e.code().is_ok()), "{r:?}");
+    }
+
+    /// Leaves a real task for a moment, so it runs only on request
+    #[test]
+    #[ignore]
+    fn start_task_is_added_and_removed() {
+        unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
+        let (name, exe) = (format!("Docko test {}", std::process::id()), std::env::current_exe().unwrap());
+        assert!(!has_task(&name, &exe));
+        let added = add_task(&name, &task_xml(&exe, &sid().unwrap()));
+        let (found, other) = (has_task(&name, &exe), has_task(&name, Path::new(r"C:\other.exe")));
+        remove_task(&name);
+        added.unwrap();
+        assert!(found && !other && !has_task(&name, &exe));
+    }
+
+    #[test]
+    fn run_key_recognizes_both_commands() {
+        let me = Path::new(r"C:\Program Files\Docko\docko.exe");
+        assert!(starts(r#""c:\program files\docko\docko.exe""#, me));
+        assert!(starts(r#""C:\Program Files\Docko\docko.exe" --po-zalogowaniu"#, me));
+        assert!(!starts(r#""C:\Other\docko.exe" --po-zalogowaniu"#, me));
     }
 
     #[test]

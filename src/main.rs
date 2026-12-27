@@ -2226,6 +2226,10 @@ fn main() -> windows::core::Result<()> {
             tools::main(args.get(2).map_or("", |a| a), test);
             return Ok(());
         }
+        let logon = args.get(1).is_some_and(|a| a == setup::LOGON);
+        if logon {
+            setup::wait_for_taskbar();
+        }
         if second.is_none() && !test && FindWindowW(w!("DockPrototyp"), None).is_err() {
             lang::init();
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -2239,6 +2243,10 @@ fn main() -> windows::core::Result<()> {
         }
         let _m = CreateMutexW(None, false, if test { w!("dock-prototyp-test") } else { w!("dock-prototyp") })?;
         if second.is_none() && GetLastError() == ERROR_ALREADY_EXISTS {
+            // the user was faster than Windows and doesn't expect the settings
+            if logon {
+                return Ok(());
+            }
             if let Ok(h) = FindWindowW(w!("DockPrototyp"), None) {
                 let _ = AllowSetForegroundWindow(ASFW_ANY);
                 let _ = PostMessageW(Some(h), WM_APP, WPARAM(0), LPARAM(0));
@@ -2248,6 +2256,9 @@ fn main() -> windows::core::Result<()> {
         // now this is the only main dock, and nothing has read the user's files yet
         if second.is_none() {
             names::rename_files(&config::home());
+            if !test {
+                setup::faster_start();
+            }
         }
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
